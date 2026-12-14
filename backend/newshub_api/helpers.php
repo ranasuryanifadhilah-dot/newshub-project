@@ -40,7 +40,9 @@ function article(PDO $db,int $id): array {
 }
 function articleFields(PDO $db,array $b): array {
     $title=field($b,'title'); $content=field($b,'content'); $image=field($b,'image_url'); $cat=(int)($b['category_id']??0);
-    if(mb_strlen($title)<5 || mb_strlen($title)>180 || mb_strlen($content)<20 || mb_strlen($content)>20000) reply(422,['message'=>'Judul 5–180 dan isi 20–20000 karakter']);
+    $isLocal = (bool)preg_match('/^uploads\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/D', $image);
+    $isHttps = filter_var($image, FILTER_VALIDATE_URL) && parse_url($image, PHP_URL_SCHEME) === 'https';
+    if($image!=='' && (strlen($image)>500 || (!$isLocal && !$isHttps))) reply(422,['message'=>'Gambar harus URL HTTPS atau hasil upload lokal']);
     if(!query($db,'SELECT id FROM categories WHERE id=?',[$cat])->fetch()) reply(422,['message'=>'Kategori tidak valid']);
     if($image!=='' && (strlen($image)>500 || !filter_var($image,FILTER_VALIDATE_URL) || parse_url($image,PHP_URL_SCHEME)!=='https')) reply(422,['message'=>'URL gambar harus HTTPS']);
     return [$cat,$title,$content,$image===''?null:$image];

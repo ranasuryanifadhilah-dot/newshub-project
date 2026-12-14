@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'reader.dart';
@@ -75,18 +76,64 @@ class _ArticleEditorState extends State<ArticleEditor> {
   late final content=TextEditingController(text:str(widget.row?['content']));
   late final image=TextEditingController(text:str(widget.row?['image_url']));
   late Future<List<Json>> cats;
-  int? category; bool busy=false;
+  int? category;
+  bool busy=false;
+  bool uploading=false;
+
   @override void initState(){super.initState();category=widget.row==null?null:number(widget.row!['category_id']);cats=api.list('categories');}
   @override void dispose(){title.dispose();content.dispose();image.dispose();super.dispose();}
+
+  Future<void> pickImage() async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      imageQuality: 85,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => uploading = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final path = await api.uploadImage(bytes, picked.name);
+      if (!mounted) return;
+      setState(() => image.text = path);
+      notice(context, 'Gambar berhasil diunggah');
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => uploading = false);
+    }
+  }
+
   Future<void> save() async {
     if(!form.currentState!.validate())return;
     setState(()=>busy=true);
     try{await api.request(widget.row==null?'POST':'PUT','articles',id:widget.row==null?null:number(widget.row!['id']),body:{'title':title.text,'content':content.text,'image_url':image.text,'category_id':category});if(mounted)Navigator.pop(context,true);}catch(e){if(mounted)notice(context,e);}finally{if(mounted)setState(()=>busy=false);}
   }
+
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.row==null?'Tulis berita':'Edit berita')),body:FutureBuilder<List<Json>>(future:cats,builder:(c,s){
     if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
     if(s.hasError)return LoadError(s.error!,()=>setState(()=>cats=api.list('categories')));
     final rows=s.data!; final selected=rows.any((r)=>number(r['id'])==category)?category:null;
-    return Form(key:form,child:ListView(padding:const EdgeInsets.all(20),children:[const Text('Ruang redaksi',style:TextStyle(fontSize:28,fontWeight:FontWeight.bold)),const SizedBox(height:16),TextFormField(controller:title,maxLength:180,decoration:const InputDecoration(labelText:'Judul berita'),validator:(v)=>(v??'').trim().length<5?'Minimal 5 karakter':null),const SizedBox(height:12),DropdownButtonFormField<int>(value:selected,decoration:const InputDecoration(labelText:'Kategori'),items:rows.map((r)=>DropdownMenuItem(value:number(r['id']),child:Text(str(r['name'])))).toList(),onChanged:busy?null:(v)=>setState(()=>category=v),validator:(v)=>v==null?'Pilih kategori':null),const SizedBox(height:12),TextFormField(controller:image,decoration:const InputDecoration(labelText:'URL gambar HTTPS (opsional)'),onChanged:(_)=>setState((){})),const SizedBox(height:10),NewsImage(image.text,height:140),const SizedBox(height:12),TextFormField(controller:content,minLines:8,maxLines:15,maxLength:20000,decoration:const InputDecoration(labelText:'Isi berita',alignLabelWithHint:true),validator:(v)=>(v??'').trim().length<20?'Minimal 20 karakter':null),const SizedBox(height:16),FilledButton.icon(onPressed:busy?null:save,icon:const Icon(Icons.publish),label:Text(busy?'Menyimpan...':'Simpan dan terbitkan'))]));
+    return Form(key:form,child:ListView(padding:const EdgeInsets.all(20),children:[
+      const Text('Ruang redaksi',style:TextStyle(fontSize:28,fontWeight:FontWeight.bold)),
+      const SizedBox(height:16),
+      TextFormField(controller:title,maxLength:180,decoration:const InputDecoration(labelText:'Judul berita'),validator:(v)=>(v??'').trim().length<5?'Minimal 5 karakter':null),
+      const SizedBox(height:12),
+      DropdownButtonFormField<int>(value:selected,decoration:const InputDecoration(labelText:'Kategori'),items:rows.map((r)=>DropdownMenuItem(value:number(r['id']),child:Text(str(r['name'])))).toList(),onChanged:(busy||uploading)?null:(v)=>setState(()=>category=v),validator:(v)=>v==null?'Pilih kategori':null),
+      const SizedBox(height:12),
+      TextFormField(controller:image,decoration:const InputDecoration(labelText:'URL gambar HTTPS / hasil upload (opsional)'),onChanged:(_)=>setState((){})),
+      const SizedBox(height:8),
+      OutlinedButton.icon(
+        onPressed:(busy||uploading)?null:pickImage,
+        icon:uploading?const SizedBox.square(dimension:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.upload_file),
+        label:Text(uploading?'Mengunggah gambar...':'Pilih gambar dari direktori'),
+      ),
+      const SizedBox(height:10),
+      NewsImage(image.text,height:140),
+      const SizedBox(height:12),
+      TextFormField(controller:content,minLines:8,maxLines:15,maxLength:20000,decoration:const InputDecoration(labelText:'Isi berita',alignLabelWithHint:true),validator:(v)=>(v??'').trim().length<20?'Minimal 20 karakter':null),
+      const SizedBox(height:16),
+      FilledButton.icon(onPressed:(busy||uploading)?null:save,icon:const Icon(Icons.publish),label:Text(busy?'Menyimpan...':'Simpan dan terbitkan')),
+    ]));
   }));
 }

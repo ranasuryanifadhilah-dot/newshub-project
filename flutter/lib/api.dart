@@ -20,7 +20,43 @@ class Api {
   bool get member => role == 'member';
   bool get admin => role == 'admin';
 
-Future<void> restoreSession() async {
+  String resolveImage(String url) {
+    final clean = url.trim();
+    if (clean.isEmpty ||
+        clean.startsWith('http://') ||
+        clean.startsWith('https://')) {
+      return clean;
+    }
+    final root = base.replaceFirst(RegExp(r'index\.php$'), '');
+    return '$root$clean';
+  }
+
+  Future<String> uploadImage(List<int> bytes, String filename) async {
+    final uri = Uri.parse(base).replace(queryParameters: {'action': 'upload'});
+    final req = http.MultipartRequest('POST', uri);
+    if (token != null) req.headers['X-Auth-Token'] = token!;
+    req.files.add(
+      http.MultipartFile.fromBytes('image', bytes, filename: filename),
+    );
+    final res = await (() async => http.Response.fromStream(
+      await req.send(),
+    ))().timeout(const Duration(seconds: 30));
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(res.bodyBytes));
+    } catch (_) {
+      throw Exception('Respons upload bukan JSON. Periksa PHP.');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Respons tidak valid');
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('HTTP ${res.statusCode}: ${decoded['message']}');
+    }
+    return str(decoded['url']);
+  }
+
+  Future<void> restoreSession() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_tokenKey);
     if (saved == null || saved.isEmpty) return;
@@ -77,6 +113,7 @@ Future<void> restoreSession() async {
   Future<Json> detail(int id) async => Map<String, dynamic>.from(
     (await request('GET', 'articles', id: id))['data'] as Map,
   );
+
   Future<void> login(String email, String password) async {
     final r = await request(
       'POST',
