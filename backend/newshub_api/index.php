@@ -10,6 +10,7 @@ try {
     require __DIR__.'/news.php';
     require __DIR__.'/interaction.php';
     require __DIR__.'/admin.php';
+    require __DIR__.'/upload.php';
     reply(404,['message'=>'Endpoint atau metode tidak ditemukan']);
 } catch(Throwable $e) {
     error_log($e->getMessage());

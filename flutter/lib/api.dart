@@ -1,6 +1,6 @@
 import 'dart:convert';
-
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 typedef Json = Map<String, dynamic>;
 int number(Object? x) => int.tryParse('$x') ?? 0;
@@ -11,11 +11,69 @@ class Api {
     'API_URL',
     defaultValue: 'http://10.0.2.2/newshub_api/index.php',
   );
+
+  static const _tokenKey = 'newshub_auth_token';
+
   String? token;
   Json? user;
   String get role => str(user?['role']);
   bool get member => role == 'member';
   bool get admin => role == 'admin';
+
+  String resolveImage(String url) {
+    final clean = url.trim();
+    if (clean.isEmpty ||
+        clean.startsWith('http://') ||
+        clean.startsWith('https://')) {
+      return clean;
+    }
+    final root = base.replaceFirst(RegExp(r'index\.php$'), '');
+    return '$root$clean';
+  }
+
+  Future<String> uploadImage(List<int> bytes, String filename) async {
+    final uri = Uri.parse(base).replace(queryParameters: {'action': 'upload'});
+    final req = http.MultipartRequest('POST', uri);
+    if (token != null) req.headers['X-Auth-Token'] = token!;
+    req.files.add(
+      http.MultipartFile.fromBytes('image', bytes, filename: filename),
+    );
+    final res = await (() async => http.Response.fromStream(
+      await req.send(),
+    ))().timeout(const Duration(seconds: 30));
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(res.bodyBytes));
+    } catch (_) {
+      throw Exception('Respons upload bukan JSON. Periksa PHP.');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Respons tidak valid');
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('HTTP ${res.statusCode}: ${decoded['message']}');
+    }
+    return str(decoded['url']);
+  }
+
+  Future<void> restoreSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_tokenKey);
+    if (saved == null || saved.isEmpty) return;
+
+    token = saved;
+    try {
+      final r = await request('GET', 'profile');
+      user = Map<String, dynamic>.from(r['data'] as Map);
+    } catch (e) {
+      token = null;
+      user = null;
+      if ('$e'.contains('HTTP 401')) {
+        await prefs.remove(_tokenKey);
+      }
+    }
+  }
+
   Future<Json> request(
     String method,
     String action, {
@@ -55,6 +113,7 @@ class Api {
   Future<Json> detail(int id) async => Map<String, dynamic>.from(
     (await request('GET', 'articles', id: id))['data'] as Map,
   );
+
   Future<void> login(String email, String password) async {
     final r = await request(
       'POST',
@@ -63,6 +122,8 @@ class Api {
     );
     user = Map<String, dynamic>.from(r['user'] as Map);
     token = r['token'] as String;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokenKey, token!);
   }
 
   Future<void> register(String name, String email, String password) async {
@@ -79,6 +140,8 @@ class Api {
     } finally {
       token = null;
       user = null;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_tokenKey);
     }
   }
 }
