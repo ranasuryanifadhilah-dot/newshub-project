@@ -17,6 +17,19 @@ class Hub extends StatefulWidget {
 }
 class _HubState extends State<Hub> {
   int tab=0;
+  bool booting = true;
+  
+@override
+  void initState() {
+    super.initState();
+    _initSession();
+  }
+
+  Future<void> _initSession() async {
+    await api.restoreSession();
+    if (mounted) setState(() => booting = false);
+  }
+
   void changed(){if(mounted)setState(()=>tab=0);}
   Future<bool> login() async {
     final ok=await Navigator.push<bool>(context,MaterialPageRoute(builder:(_)=>const AuthPage()));
@@ -24,6 +37,21 @@ class _HubState extends State<Hub> {
   }
   Future<void> openArticle(BuildContext c,int id) async {await Navigator.push(c,MaterialPageRoute(builder:(_)=>InteractiveDetail(id,login:login)));if(mounted)setState((){});}
   @override Widget build(BuildContext context){
+    if (booting) {
+      return const Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.newspaper_rounded, size: 52, color: ink),
+              SizedBox(height: 16),
+              CircularProgressIndicator(),
+            ],
+          ),
+        ),
+      );
+    }
+
     final pages=<Widget>[]; final destinations=<NavigationDestination>[];
     void add(Widget page,IconData icon,String label){pages.add(page);destinations.add(NavigationDestination(icon:Icon(icon),label:label));}
     if(api.admin){

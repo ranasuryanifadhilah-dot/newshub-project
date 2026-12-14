@@ -1,6 +1,6 @@
 import 'dart:convert';
-
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 typedef Json = Map<String, dynamic>;
 int number(Object? x) => int.tryParse('$x') ?? 0;
@@ -11,11 +11,33 @@ class Api {
     'API_URL',
     defaultValue: 'http://10.0.2.2/newshub_api/index.php',
   );
+
+  static const _tokenKey = 'newshub_auth_token';
+
   String? token;
   Json? user;
   String get role => str(user?['role']);
   bool get member => role == 'member';
   bool get admin => role == 'admin';
+
+Future<void> restoreSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_tokenKey);
+    if (saved == null || saved.isEmpty) return;
+
+    token = saved;
+    try {
+      final r = await request('GET', 'profile');
+      user = Map<String, dynamic>.from(r['data'] as Map);
+    } catch (e) {
+      token = null;
+      user = null;
+      if ('$e'.contains('HTTP 401')) {
+        await prefs.remove(_tokenKey);
+      }
+    }
+  }
+
   Future<Json> request(
     String method,
     String action, {
@@ -63,6 +85,8 @@ class Api {
     );
     user = Map<String, dynamic>.from(r['user'] as Map);
     token = r['token'] as String;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokenKey, token!);
   }
 
   Future<void> register(String name, String email, String password) async {
@@ -79,6 +103,8 @@ class Api {
     } finally {
       token = null;
       user = null;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_tokenKey);
     }
   }
 }
