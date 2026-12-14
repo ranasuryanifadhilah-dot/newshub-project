@@ -2,54 +2,456 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'ui.dart';
 
-typedef OpenArticle = Future<void> Function(BuildContext context,int id);
+typedef OpenArticle = Future<void> Function(BuildContext context, int id);
+
 class ReaderPage extends StatefulWidget {
-  final OpenArticle openArticle; final bool explore,saved;
-  const ReaderPage({super.key,required this.openArticle,this.explore=false,this.saved=false});
-  @override State<ReaderPage> createState()=>_ReaderPageState();
+  final OpenArticle openArticle;
+  final bool explore, saved;
+  final VoidCallback? onExplore;
+  const ReaderPage({
+    super.key,
+    required this.openArticle,
+    this.explore = false,
+    this.saved = false,
+    this.onExplore,
+  });
+  @override
+  State<ReaderPage> createState() => _ReaderPageState();
 }
+
 class _ReaderPageState extends State<ReaderPage> {
   late Future<List<List<Json>>> future;
-  String search='',category='Semua';
-  @override void initState(){super.initState();reload();}
-  void reload(){future=Future.wait([api.list(widget.saved?'bookmarks':'articles'),api.list('categories')]);}
-  Future<void> refresh() async {setState(reload); try{await future;}catch(_){} }
-  @override Widget build(BuildContext context)=>FutureBuilder<List<List<Json>>>(future:future,builder:(c,s){
-    if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
-    if(s.hasError)return LoadError(s.error!,()=>setState(reload));
-    final all=s.data![0], cats=s.data![1];
-    final names=['Semua',...cats.map((e)=>str(e['name']))];
-    final chosen=names.contains(category)?category:'Semua';
-    final rows=all.where((a)=>(chosen=='Semua'||a['category']==chosen)&&('${a['title']} ${a['content']}'.toLowerCase().contains(search.toLowerCase()))).toList();
-    return RefreshIndicator(onRefresh:refresh,child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(18,8,18,30),children:[
-      Text(widget.saved?'Koleksi Anda':widget.explore?'Eksplorasi berita':'Wawasan hari ini',style:const TextStyle(fontSize:29,fontWeight:FontWeight.w900,color:ink)),
-      Text(widget.saved?'Baca kembali berita pilihan Anda.':'Temukan perspektif baru setiap hari.'),const SizedBox(height:18),
-      TextField(onChanged:(v)=>setState(()=>search=v),decoration:const InputDecoration(hintText:'Cari berita...',prefixIcon:Icon(Icons.search))),const SizedBox(height:12),
-      SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:names.map((n)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(n),selected:chosen==n,onSelected:(_)=>setState(()=>category=n)))).toList())),const SizedBox(height:12),
-      if(rows.isEmpty)const Padding(padding:EdgeInsets.all(30),child:Center(child:Text('Tidak ada berita.'))),
-      if(rows.isNotEmpty && !widget.explore && !widget.saved)...[const Text('TOP STORY',style:TextStyle(fontWeight:FontWeight.bold,letterSpacing:2,color:blue)),NewsCard(rows.first,()=>open(rows.first),featured:true),const SizedBox(height:18),const Text('Berita lainnya',style:TextStyle(fontSize:21,fontWeight:FontWeight.bold))],
-      ...rows.skip(rows.isNotEmpty&&!widget.explore&&!widget.saved?1:0).map((a)=>NewsCard(a,()=>open(a)))
-    ]));
-  });
-  Future<void> open(Json a) async {await widget.openArticle(context,number(a['id'])); if(mounted)await refresh();}
+  final searchCtrl = TextEditingController();
+  String search = '', category = 'Semua', sortBy = 'latest';
+
+  @override
+  void initState() {
+    super.initState();
+    reload();
+  }
+
+  @override
+  void dispose() {
+    searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void reload() {
+    future = Future.wait([
+      api.list(widget.saved ? 'bookmarks' : 'articles'),
+      api.list('categories'),
+    ]);
+  }
+
+  Future<void> refresh() async {
+    setState(reload);
+    try {
+      await future;
+    } catch (_) {}
+  }
+
+  void resetFilters() {
+    searchCtrl.clear();
+    setState(() {
+      search = '';
+      category = 'Semua';
+      sortBy = 'latest';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<List<Json>>>(
+    future: future,
+    builder: (c, s) {
+      if (s.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (s.hasError) return LoadError(s.error!, () => setState(reload));
+
+      final all = s.data![0], cats = s.data![1];
+      final names = ['Semua', ...cats.map((e) => str(e['name']))];
+      final chosen = names.contains(category) ? category : 'Semua';
+      final query = search.trim().toLowerCase();
+
+      final rows = all
+          .where(
+            (a) =>
+                (chosen == 'Semua' || a['category'] == chosen) &&
+                (query.isEmpty ||
+                    '${a['title']} ${a['content']}'
+                        .toLowerCase()
+                        .contains(query)),
+          )
+          .toList();
+
+      rows.sort((a, b) {
+        if (sortBy == 'likes') {
+          final byLikes = number(b['likes']).compareTo(number(a['likes']));
+          if (byLikes != 0) return byLikes;
+        }
+        final byDate = str(b['created_at']).compareTo(str(a['created_at']));
+        if (byDate != 0) return byDate;
+        return number(b['id']).compareTo(number(a['id']));
+      });
+
+      final isFiltered = query.isNotEmpty || chosen != 'Semua';
+      final showTopStory =
+          rows.isNotEmpty &&
+          !widget.explore &&
+          !widget.saved &&
+          !isFiltered &&
+          sortBy == 'latest';
+
+      return RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
+          children: [
+            Text(
+              widget.saved
+                  ? 'Koleksi Anda'
+                  : widget.explore
+                  ? 'Eksplorasi berita'
+                  : 'Wawasan hari ini',
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w900,
+                color: ink,
+              ),
+            ),
+            Text(
+              widget.saved
+                  ? 'Baca kembali berita pilihan Anda.'
+                  : 'Temukan perspektif baru setiap hari.',
+              style: const TextStyle(color: Colors.black54),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: searchCtrl,
+              onChanged: (v) => setState(() => search = v),
+              decoration: InputDecoration(
+                hintText: widget.saved
+                    ? 'Cari di berita tersimpan...'
+                    : 'Cari berita...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: search.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Hapus pencarian',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () {
+                          searchCtrl.clear();
+                          setState(() => search = '');
+                        },
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: names
+                    .map(
+                      (n) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(n),
+                          selected: chosen == n,
+                          onSelected: (_) => setState(() => category = n),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.sort_rounded, size: 17, color: Colors.black54),
+                const SizedBox(width: 6),
+                const Text(
+                  'Urutkan:',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black54,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Terbaru'),
+                  selected: sortBy == 'latest',
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => sortBy = 'latest'),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Like terbanyak'),
+                  selected: sortBy == 'likes',
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => sortBy = 'likes'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (rows.isEmpty) _buildEmptyState(all.isEmpty, isFiltered, chosen),
+            if (showTopStory) ...[
+              const Text(
+                'TOP STORY',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 2,
+                  color: blue,
+                ),
+              ),
+              const SizedBox(height: 6),
+              NewsCard(rows.first, () => open(rows.first), featured: true),
+              const SizedBox(height: 14),
+              const Text(
+                'Berita lainnya',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            ...rows
+                .skip(showTopStory ? 1 : 0)
+                .map((a) => NewsCard(a, () => open(a))),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _buildEmptyState(bool noSourceData, bool isFiltered, String chosen) {
+    if (widget.saved && noSourceData) {
+      return _EmptyBox(
+        icon: Icons.bookmark_border_rounded,
+        title: 'Belum ada berita tersimpan',
+        subtitle:
+            'Simpan berita yang ingin Anda baca lagi nanti lewat ikon bookmark.',
+        actionLabel: widget.onExplore != null ? 'Jelajahi berita' : null,
+        actionIcon: Icons.explore_outlined,
+        onAction: widget.onExplore,
+      );
+    }
+
+    if (isFiltered) {
+      final keyword = search.trim();
+      final detail = keyword.isNotEmpty
+          ? 'Tidak ada berita yang cocok dengan "$keyword"${chosen != 'Semua' ? ' di kategori $chosen' : ''}.'
+          : 'Belum ada berita di kategori $chosen.';
+      return _EmptyBox(
+        icon: Icons.search_off_rounded,
+        title: 'Berita tidak ditemukan',
+        subtitle: detail,
+        actionLabel: 'Reset pencarian',
+        actionIcon: Icons.refresh_rounded,
+        onAction: resetFilters,
+      );
+    }
+
+    return const _EmptyBox(
+      icon: Icons.newspaper_outlined,
+      title: 'Belum ada berita',
+      subtitle: 'Tarik layar ke bawah untuk memuat berita terbaru.',
+    );
+  }
+
+  Future<void> open(Json a) async {
+    await widget.openArticle(context, number(a['id']));
+    if (mounted) await refresh();
+  }
 }
+
+class _EmptyBox extends StatelessWidget {
+  final IconData icon;
+  final String title, subtitle;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
+
+  const _EmptyBox({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 16),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: const BoxDecoration(
+            color: Color(0x1A2563EB),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 38, color: blue),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: ink,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          subtitle,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.black54, height: 1.4),
+        ),
+        if (actionLabel != null && onAction != null) ...[
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: onAction,
+            icon: Icon(actionIcon ?? Icons.arrow_forward_rounded),
+            label: Text(actionLabel!),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
 class BasicDetail extends StatefulWidget {
   final int id;
-  const BasicDetail(this.id,{super.key});
-  @override State<BasicDetail> createState()=>_BasicDetailState();
+  const BasicDetail(this.id, {super.key});
+  @override
+  State<BasicDetail> createState() => _BasicDetailState();
 }
+
 class _BasicDetailState extends State<BasicDetail> {
   late Future<List<dynamic>> future;
-  @override void initState(){super.initState();reload();}
-  void reload(){future=Future.wait([api.detail(widget.id),api.list('comments',id:widget.id)]);}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Detail berita')),body:FutureBuilder<List<dynamic>>(future:future,builder:(c,s){
-    if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
-    if(s.hasError)return LoadError(s.error!,()=>setState(reload));
-    final a=s.data![0] as Json; final comments=s.data![1] as List<Json>;
-    return ListView(padding:const EdgeInsets.all(20),children:[ArticleBody(a),const Divider(),Text('Komentar (${comments.length})',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:20)),if(comments.isEmpty)const Text('Belum ada komentar.'),...comments.map((m)=>ListTile(title:Text(str(m['name'])),subtitle:Text(str(m['comment'])),leading:const CircleAvatar(child:Icon(Icons.person))))]);
-  }));
+  @override
+  void initState() {
+    super.initState();
+    reload();
+  }
+
+  void reload() {
+    future = Future.wait([
+      api.detail(widget.id),
+      api.list('comments', id: widget.id),
+    ]);
+  }
+
+  Future<void> refresh() async {
+    setState(reload);
+    try {
+      await future;
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Detail berita')),
+    body: FutureBuilder<List<dynamic>>(
+      future: future,
+      builder: (c, s) {
+        if (s.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (s.hasError) return LoadError(s.error!, () => setState(reload));
+        final a = s.data![0] as Json;
+        final comments = s.data![1] as List<Json>;
+        return RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(20),
+            children: [
+              ArticleBody(a),
+              const Divider(),
+              Text(
+                'Komentar (${comments.length})',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 20,
+                ),
+              ),
+              if (comments.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Belum ada komentar.'),
+                ),
+              ...comments.map(
+                (m) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(str(m['name'])),
+                  subtitle: Text(str(m['comment'])),
+                  leading: const CircleAvatar(child: Icon(Icons.person)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }
+
 class ArticleBody extends StatelessWidget {
-  final Json a; const ArticleBody(this.a,{super.key});
-  @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(str(a['category']).toUpperCase(),style:const TextStyle(color:blue,fontWeight:FontWeight.bold,letterSpacing:1.5)),const SizedBox(height:12),Text(str(a['title']),style:const TextStyle(fontSize:32,fontWeight:FontWeight.w900,color:ink,height:1.15)),const SizedBox(height:14),Text('${a['author']} • ${a['created_at']}'),const SizedBox(height:18),NewsImage(str(a['image_url']),height:240),const SizedBox(height:20),Text(str(a['content']),style:const TextStyle(fontSize:17,height:1.7)),const SizedBox(height:22)]);
+  final Json a;
+  const ArticleBody(this.a, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0x1A2563EB),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          str(a['category']).toUpperCase(),
+          style: const TextStyle(
+            color: blue,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.2,
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        str(a['title']),
+        style: const TextStyle(
+          fontSize: 28,
+          fontWeight: FontWeight.w900,
+          color: ink,
+          height: 1.18,
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        '${a['author']} • ${formatTime(str(a['created_at']))}',
+        style: const TextStyle(color: Colors.black54, fontSize: 13),
+      ),
+      const SizedBox(height: 18),
+      NewsImage(str(a['image_url']), height: 220),
+      const SizedBox(height: 20),
+      Text(
+        str(a['content']),
+        style: const TextStyle(fontSize: 16.5, height: 1.7),
+      ),
+      const SizedBox(height: 22),
+    ],
+  );
 }
