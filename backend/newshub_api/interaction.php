@@ -2,7 +2,23 @@
 if($action==='comments') {
     if($method==='GET') {
         article($db,$id);
-        reply(200,['data'=>query($db,'SELECT m.*,u.name FROM comments m JOIN users u ON m.user_id=u.id WHERE article_id=? ORDER BY m.id DESC',[$id])->fetchAll()]);
+        $u=currentUser($db,true);
+        $uid=($u && $u['role']==='member')?(int)$u['id']:0;
+        $rows=query(
+            $db,
+            'SELECT m.*,u.name,
+             (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id=m.id) AS like_count,
+             EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id=m.id AND cl.user_id=?) AS liked_by_me
+             FROM comments m JOIN users u ON m.user_id=u.id
+             WHERE m.article_id=? ORDER BY m.id DESC',
+            [$uid,$id]
+        )->fetchAll();
+        foreach($rows as &$row) {
+            $row['like_count']=(int)$row['like_count'];
+            $row['liked_by_me']=(bool)$row['liked_by_me'];
+        }
+        unset($row);
+        reply(200,['data'=>$rows]);
     }
     if($method==='POST') {
         $u=requireRole($db,'member'); article($db,$id);
@@ -34,6 +50,20 @@ if($action==='comments') {
         if($u['role']!=='admin' && (int)$u['id']!==(int)$m['user_id']) reply(403,['message'=>'Bukan komentar Anda']);
         query($db,'DELETE FROM comments WHERE id=?',[$id]); reply(200,['message'=>'Komentar dihapus']);
     }
+}
+if($action==='comment_likes' && ($method==='PUT' || $method==='DELETE')) {
+    // ID di sini adalah ID komentar, bukan ID artikel.
+    $u=requireRole($db,'member');
+    if($id<1) reply(422,['message'=>'ID komentar wajib']);
+    if(!query($db,'SELECT id FROM comments WHERE id=?',[$id])->fetch()) {
+        reply(404,['message'=>'Komentar tidak ditemukan']);
+    }
+    if($method==='PUT') {
+        query($db,'INSERT IGNORE INTO comment_likes(comment_id,user_id) VALUES(?,?)',[$id,$u['id']]);
+        reply(200,['message'=>'Komentar disukai']);
+    }
+    query($db,'DELETE FROM comment_likes WHERE comment_id=? AND user_id=?',[$id,$u['id']]);
+    reply(200,['message'=>'Like komentar dibatalkan']);
 }
 if($action==='reactions' && $method==='PUT') {
     $u=requireRole($db,'member'); article($db,$id); $type=field(input(),'reaction_type');

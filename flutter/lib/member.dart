@@ -15,6 +15,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
   final comment = TextEditingController();
   final commentFocus = FocusNode();
   final _inputKey = GlobalKey();
+  final Set<int> _likingComments = {};
   Json? article;
   Json? replyTo;
   List<Json> comments = [];
@@ -224,6 +225,50 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     }
   }
 
+  Future<void> _toggleCommentLike(Json m) async {
+    final commentId = number(m['id']);
+    if (commentId < 1 || _likingComments.contains(commentId)) return;
+    if (!await _ensureMember('menyukai komentar') || !mounted) return;
+
+    final index = comments.indexWhere((c) => number(c['id']) == commentId);
+    if (index == -1) return;
+
+    final target = comments[index];
+    final prevLiked =
+        target['liked_by_me'] == true || str(target['liked_by_me']) == '1';
+    final prevCount = number(target['like_count']);
+    final nextLiked = !prevLiked;
+    final nextCount =
+        nextLiked ? prevCount + 1 : (prevCount - 1).clamp(0, 1 << 30);
+
+    setState(() {
+      _likingComments.add(commentId);
+      target['liked_by_me'] = nextLiked;
+      target['like_count'] = nextCount;
+    });
+    _toast(nextLiked ? 'Komentar disukai' : 'Like komentar dibatalkan');
+
+    try {
+      await api.request(
+        nextLiked ? 'PUT' : 'DELETE',
+        'comment_likes',
+        id: commentId,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        final idx = comments.indexWhere((c) => number(c['id']) == commentId);
+        if (idx != -1) {
+          comments[idx]['liked_by_me'] = prevLiked;
+          comments[idx]['like_count'] = prevCount;
+        }
+      });
+      notice(context, e);
+    } finally {
+      if (mounted) setState(() => _likingComments.remove(commentId));
+    }
+  }
+
   Future<void> _startReply(Json target) async {
     if (busy) return;
     if (!await _ensureMember('membalas komentar') || !mounted) return;
@@ -329,8 +374,12 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     bool isReply = false,
     int replyCount = 0,
   }) {
+    final commentId = number(m['id']);
     final canDelete =
         api.member && number(m['user_id']) == number(api.user?['id']);
+    final liked = m['liked_by_me'] == true || str(m['liked_by_me']) == '1';
+    final likeCount = number(m['like_count']);
+    final isLiking = _likingComments.contains(commentId);
 
     return Card(
       color: isReply ? const Color(0xFFF8FAFC) : Colors.white,
@@ -392,13 +441,43 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                     str(m['comment']),
                     style: const TextStyle(height: 1.4),
                   ),
-                  if (!api.admin || canDelete) ...[
+                  if (!api.admin || canDelete || likeCount > 0) ...[
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        if (!api.admin)
+                        if (!api.admin) ...[
                           TextButton.icon(
                             style: TextButton.styleFrom(
+                              foregroundColor: liked ? blue : Colors.black54,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: isLiking
+                                ? null
+                                : () => _toggleCommentLike(m),
+                            icon: Icon(
+                              liked
+                                  ? Icons.thumb_up_alt_rounded
+                                  : Icons.thumb_up_alt_outlined,
+                              size: 15,
+                            ),
+                            label: Text(
+                              likeCount > 0 ? '$likeCount' : 'Suka',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight:
+                                    liked ? FontWeight.w700 : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.black54,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 2,
@@ -411,6 +490,32 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                             label: const Text(
                               'Balas',
                               style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        ] else if (likeCount > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.thumb_up_alt_outlined,
+                                  size: 14,
+                                  color: Colors.black54,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '$likeCount',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         const Spacer(),
