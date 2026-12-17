@@ -5,9 +5,27 @@ if($action==='comments') {
         reply(200,['data'=>query($db,'SELECT m.*,u.name FROM comments m JOIN users u ON m.user_id=u.id WHERE article_id=? ORDER BY m.id DESC',[$id])->fetchAll()]);
     }
     if($method==='POST') {
-        $u=requireRole($db,'member'); article($db,$id); $text=field(input(),'comment');
+        $u=requireRole($db,'member'); article($db,$id);
+        $b=input(); $text=field($b,'comment');
         if(mb_strlen($text)<1 || mb_strlen($text)>1000) reply(422,['message'=>'Komentar 1–1000 karakter']);
-        query($db,'INSERT INTO comments(user_id,article_id,comment) VALUES(?,?,?)',[$u['id'],$id,$text]); reply(201,['message'=>'Komentar dikirim']);
+        $parentId=null;
+        if(array_key_exists('parent_id',$b) && $b['parent_id']!==null && $b['parent_id']!=='') {
+            $rawParent=$b['parent_id'];
+            if((!is_int($rawParent) && !is_string($rawParent)) || !ctype_digit((string)$rawParent) || (int)$rawParent<1) {
+                reply(422,['message'=>'Komentar tujuan balasan tidak valid']);
+            }
+            $parentId=(int)$rawParent;
+            $parent=query($db,'SELECT id,article_id,parent_id FROM comments WHERE id=?',[$parentId])->fetch();
+            if(!$parent || (int)$parent['article_id']!==$id) {
+                reply(422,['message'=>'Komentar tujuan balasan tidak ditemukan pada berita ini']);
+            }
+            // Ratakan ke komentar induk agar thread maksimal 2 tingkat.
+            if($parent['parent_id']!==null) {
+                $parentId=(int)$parent['parent_id'];
+            }
+        }
+        query($db,'INSERT INTO comments(user_id,article_id,parent_id,comment) VALUES(?,?,?,?)',[$u['id'],$id,$parentId,$text]);
+        reply(201,['message'=>$parentId!==null?'Balasan dikirim':'Komentar dikirim']);
     }
     if($method==='DELETE') {
         // ID di sini adalah ID komentar, bukan ID artikel.

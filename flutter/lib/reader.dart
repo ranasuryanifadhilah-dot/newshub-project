@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'api.dart';
 import 'ui.dart';
 
@@ -78,9 +79,9 @@ class _ReaderPageState extends State<ReaderPage> {
             (a) =>
                 (chosen == 'Semua' || a['category'] == chosen) &&
                 (query.isEmpty ||
-                    '${a['title']} ${a['content']}'
-                        .toLowerCase()
-                        .contains(query)),
+                    '${a['title']} ${a['content']}'.toLowerCase().contains(
+                      query,
+                    )),
           )
           .toList();
 
@@ -233,8 +234,7 @@ class _ReaderPageState extends State<ReaderPage> {
       return _EmptyBox(
         icon: Icons.bookmark_border_rounded,
         title: 'Belum ada berita tersimpan',
-        subtitle:
-            'Simpan berita yang ingin Anda baca lagi nanti lewat ikon bookmark.',
+        subtitle: 'Simpan berita yang ingin Anda baca lagi nanti lewat ikon bookmark.',
         actionLabel: widget.onExplore != null ? 'Jelajahi berita' : null,
         actionIcon: Icons.explore_outlined,
         onAction: widget.onExplore,
@@ -335,6 +335,30 @@ class BasicDetail extends StatefulWidget {
   State<BasicDetail> createState() => _BasicDetailState();
 }
 
+({List<Json> roots, Map<int, List<Json>> replies}) groupComments(
+  List<Json> comments,
+) {
+  final ids = comments.map((m) => number(m['id'])).toSet();
+  final roots = <Json>[];
+  final replies = <int, List<Json>>{};
+
+  for (final m in comments) {
+    final parentId = number(m['parent_id']);
+    if (parentId > 0 && ids.contains(parentId)) {
+      replies.putIfAbsent(parentId, () => []).add(m);
+    } else {
+      roots.add(m);
+    }
+  }
+
+  roots.sort((a, b) => number(b['id']).compareTo(number(a['id'])));
+  for (final list in replies.values) {
+    list.sort((a, b) => number(a['id']).compareTo(number(b['id'])));
+  }
+
+  return (roots: roots, replies: replies);
+}
+
 class _BasicDetailState extends State<BasicDetail> {
   late Future<List<dynamic>> future;
   @override
@@ -389,14 +413,75 @@ class _BasicDetailState extends State<BasicDetail> {
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text('Belum ada komentar.'),
                 ),
-              ...comments.map(
-                (m) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(str(m['name'])),
-                  subtitle: Text(str(m['comment'])),
-                  leading: const CircleAvatar(child: Icon(Icons.person)),
-                ),
-              ),
+              ...() {
+                final grouped = groupComments(comments);
+                return grouped.roots.map((m) {
+                  final thread =
+                      grouped.replies[number(m['id'])] ?? const <Json>[];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Row(
+                          children: [
+                            Expanded(child: Text(str(m['name']))),
+                            Text(
+                              formatTime(str(m['created_at'])),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.black45,
+                              ),
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(str(m['comment'])),
+                        leading: const CircleAvatar(child: Icon(Icons.person)),
+                      ),
+                      if (thread.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(left: 20, bottom: 6),
+                          padding: const EdgeInsets.only(left: 10),
+                          decoration: const BoxDecoration(
+                            border: Border(
+                              left: BorderSide(
+                                color: Color(0x332563EB),
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                          child: Column(
+                            children: thread
+                                .map(
+                                  (r) => ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const CircleAvatar(
+                                      radius: 14,
+                                      child: Icon(Icons.person, size: 16),
+                                    ),
+                                    title: Row(
+                                      children: [
+                                        Expanded(child: Text(str(r['name']))),
+                                        Text(
+                                          formatTime(str(r['created_at'])),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.black45,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    subtitle: Text(str(r['comment'])),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ),
+                    ],
+                  );
+                });
+              }(),
             ],
           ),
         );
