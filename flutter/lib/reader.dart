@@ -530,7 +530,7 @@ class ArticleBody extends StatelessWidget {
         style: const TextStyle(color: Colors.black54, fontSize: 13),
       ),
       const SizedBox(height: 18),
-      NewsImage(str(a['image_url']), height: 220),
+      NewsCarousel(articleImages(a), height: 220),
       const SizedBox(height: 20),
       Text(
         str(a['content']),

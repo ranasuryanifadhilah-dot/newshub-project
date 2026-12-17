@@ -33,17 +33,75 @@ function articleSelect(): string {
       (SELECT COUNT(*) FROM comments m WHERE m.article_id=a.id) AS comment_count
       FROM articles a JOIN categories c ON c.id=a.category_id JOIN users u ON u.id=a.author_id";
 }
+function isValidImageUrl(string $image): bool {
+    if($image==='' || strlen($image)>500) return false;
+    $isLocal=(bool)preg_match('/^uploads\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/D',$image);
+    $isHttps=filter_var($image,FILTER_VALIDATE_URL)!==false
+        && strtolower((string)parse_url($image,PHP_URL_SCHEME))==='https';
+    return $isLocal || $isHttps;
+}
+function attachArticleImages(PDO $db,array $rows): array {
+    if(!$rows) return [];
+    $ids=array_values(array_unique(array_map(fn($r)=>(int)$r['id'],$rows)));
+    $placeholders=implode(',',array_fill(0,count($ids),'?'));
+    $stmt=query(
+        $db,
+        "SELECT article_id,image_url FROM article_images WHERE article_id IN ($placeholders) ORDER BY article_id ASC,sort_order ASC,id ASC",
+        $ids
+    );
+    $grouped=[];
+    foreach($stmt->fetchAll() as $img) {
+        $grouped[(int)$img['article_id']][]=$img['image_url'];
+    }
+    foreach($rows as &$r) {
+        $imgs=$grouped[(int)$r['id']]??[];
+        if(!$imgs && is_string($r['image_url']??null) && trim($r['image_url'])!=='') {
+            $imgs=[trim($r['image_url'])];
+        }
+        $r['images']=$imgs;
+    }
+    unset($r);
+    return $rows;
+}
+function saveArticleImages(PDO $db,int $articleId,array $images): void {
+    query($db,'DELETE FROM article_images WHERE article_id=?',[$articleId]);
+    $order=0;
+    foreach($images as $url) {
+        query(
+            $db,
+            'INSERT INTO article_images(article_id,image_url,sort_order) VALUES(?,?,?)',
+            [$articleId,$url,$order]
+        );
+        $order++;
+    }
+}
 function article(PDO $db,int $id): array {
     $a=query($db,articleSelect().' WHERE a.id=?',[$id])->fetch();
     if(!$a) reply(404,['message'=>'Berita tidak ditemukan']);
-    return $a;
+    return attachArticleImages($db,[$a])[0];
 }
 function articleFields(PDO $db,array $b): array {
-    $title=field($b,'title'); $content=field($b,'content'); $image=field($b,'image_url'); $cat=(int)($b['category_id']??0);
+    $title=field($b,'title'); $content=field($b,'content'); $cat=(int)($b['category_id']??0);
     if(mb_strlen($title)<5 || mb_strlen($title)>180 || mb_strlen($content)<20 || mb_strlen($content)>20000) reply(422,['message'=>'Judul 5–180 dan isi 20–20000 karakter']);
     if(!query($db,'SELECT id FROM categories WHERE id=?',[$cat])->fetch()) reply(422,['message'=>'Kategori tidak valid']);
-    $isLocal = (bool)preg_match('/^uploads\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/D', $image);
-    $isHttps = filter_var($image, FILTER_VALIDATE_URL) && parse_url($image, PHP_URL_SCHEME) === 'https';
-    if($image!=='' && (strlen($image)>500 || (!$isLocal && !$isHttps))) reply(422,['message'=>'Gambar harus URL HTTPS atau hasil upload lokal']);
-    return [$cat,$title,$content,$image===''?null:$image];
+
+    $images=[];
+    if(array_key_exists('images',$b)) {
+        if(!is_array($b['images'])) reply(422,['message'=>'Daftar gambar harus berupa array']);
+        foreach($b['images'] as $item) {
+            if(!is_string($item)) reply(422,['message'=>'Format URL gambar tidak valid']);
+            $url=trim($item);
+            if($url==='') continue;
+            if(!isValidImageUrl($url)) reply(422,['message'=>'Setiap gambar harus URL HTTPS atau hasil upload lokal']);
+            $images[]=$url;
+        }
+    } else {
+        $single=field($b,'image_url');
+        if($single!=='') {
+            if(!isValidImageUrl($single)) reply(422,['message'=>'Gambar harus URL HTTPS atau hasil upload lokal']);
+            $images[]=$single;
+        }
+    }
+    if(count($images)>10) reply(422,['message'=>'Maksimal 10 gambar per berita']);
+    return [$cat,$title,$content,$images[0]??null,$images];
 }

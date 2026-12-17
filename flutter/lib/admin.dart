@@ -507,14 +507,23 @@ class ArticleEditor extends StatefulWidget {
 }
 
 class _ArticleEditorState extends State<ArticleEditor> {
+  static const _maxSlides = 10;
+  static final _localImageRe = RegExp(
+    r'^uploads\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$',
+  );
+
   final form = GlobalKey<FormState>();
   late final title = TextEditingController(text: str(widget.row?['title']));
   late final content = TextEditingController(text: str(widget.row?['content']));
-  late final image = TextEditingController(text: str(widget.row?['image_url']));
+  final urlCtrl = TextEditingController();
+  late final List<String> _slides = widget.row == null
+      ? <String>[]
+      : List<String>.from(articleImages(widget.row!));
   late Future<List<Json>> cats;
   int? category;
   bool busy = false;
   bool uploading = false;
+  String uploadStatus = '';
 
   @override
   void initState() {
@@ -527,29 +536,106 @@ class _ArticleEditorState extends State<ArticleEditor> {
   void dispose() {
     title.dispose();
     content.dispose();
-    image.dispose();
+    urlCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> pickImage() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
+  bool _isValidImageUrl(String raw) {
+    final clean = raw.trim();
+    if (clean.isEmpty || clean.length > 500) return false;
+    if (_localImageRe.hasMatch(clean)) return true;
+    final uri = Uri.tryParse(clean);
+    return uri != null &&
+        uri.scheme.toLowerCase() == 'https' &&
+        uri.hasAuthority;
+  }
+
+  Future<void> pickImages() async {
+    final remaining = _maxSlides - _slides.length;
+    if (remaining <= 0) {
+      notice(context, 'Maksimal $_maxSlides slide gambar per berita.');
+      return;
+    }
+
+    final picked = await ImagePicker().pickMultiImage(
       maxWidth: 1600,
       imageQuality: 85,
     );
-    if (picked == null || !mounted) return;
-    setState(() => uploading = true);
-    try {
-      final bytes = await picked.readAsBytes();
-      final path = await api.uploadImage(bytes, picked.name);
-      if (!mounted) return;
-      setState(() => image.text = path);
-      notice(context, 'Gambar berhasil diunggah');
-    } catch (e) {
-      if (mounted) notice(context, e);
-    } finally {
-      if (mounted) setState(() => uploading = false);
+    if (picked.isEmpty || !mounted) return;
+
+    final targets = picked.take(remaining).toList();
+    if (picked.length > remaining) {
+      notice(
+        context,
+        'Hanya $remaining gambar pertama yang diunggah (maks. $_maxSlides slide).',
+      );
     }
+
+    setState(() {
+      uploading = true;
+      uploadStatus = 'Mengunggah 1/${targets.length}...';
+    });
+
+    int okCount = 0;
+    Object? lastError;
+    for (var i = 0; i < targets.length; i++) {
+      if (!mounted) return;
+      setState(() => uploadStatus = 'Mengunggah ${i + 1}/${targets.length}...');
+      try {
+        final bytes = await targets[i].readAsBytes();
+        final path = await api.uploadImage(bytes, targets[i].name);
+        if (!mounted) return;
+        setState(() => _slides.add(path));
+        okCount++;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      uploading = false;
+      uploadStatus = '';
+    });
+    if (okCount > 0 && lastError == null) {
+      notice(context, '$okCount gambar berhasil ditambahkan ke slide');
+    } else if (okCount > 0) {
+      notice(
+        context,
+        '$okCount berhasil, sebagian gagal: ${'$lastError'.replaceFirst('Exception: ', '')}',
+      );
+    } else if (lastError != null) {
+      notice(context, lastError);
+    }
+  }
+
+  void addImageUrl() {
+    if (_slides.length >= _maxSlides) {
+      notice(context, 'Maksimal $_maxSlides slide gambar per berita.');
+      return;
+    }
+    final url = urlCtrl.text.trim();
+    if (!_isValidImageUrl(url)) {
+      notice(context, 'Masukkan URL gambar HTTPS atau path uploads/... yang valid');
+      return;
+    }
+    setState(() {
+      _slides.add(url);
+      urlCtrl.clear();
+    });
+  }
+
+  void moveSlide(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _slides.length) return;
+    setState(() {
+      final item = _slides.removeAt(index);
+      _slides.insert(target, item);
+    });
+  }
+
+  void removeSlide(int index) {
+    setState(() => _slides.removeAt(index));
   }
 
   Future<void> preview(List<Json> rows) async {
@@ -570,7 +656,8 @@ class _ArticleEditorState extends State<ArticleEditor> {
           ? 'Redaksi'
           : str(api.user?['name']),
       'created_at': DateTime.now().toIso8601String(),
-      'image_url': image.text.trim(),
+      'image_url': _slides.isEmpty ? '' : _slides.first,
+      'images': List<String>.from(_slides),
       'content': content.text.trim().isEmpty
           ? '(Isi berita belum ditulis.)'
           : content.text.trim(),
@@ -596,7 +683,8 @@ class _ArticleEditorState extends State<ArticleEditor> {
         body: {
           'title': title.text,
           'content': content.text,
-          'image_url': image.text,
+          'image_url': _slides.isEmpty ? '' : _slides.first,
+          'images': _slides,
           'category_id': category,
         },
       );
@@ -632,7 +720,10 @@ class _ArticleEditorState extends State<ArticleEditor> {
         body: s.connectionState != ConnectionState.done
             ? const Center(child: CircularProgressIndicator())
             : s.hasError
-            ? LoadError(s.error!, () => setState(() => cats = api.list('categories')))
+            ? LoadError(
+                s.error!,
+                () => setState(() => cats = api.list('categories')),
+              )
             : Form(
                 key: form,
                 child: ListView(
@@ -647,8 +738,9 @@ class _ArticleEditorState extends State<ArticleEditor> {
                       controller: title,
                       maxLength: 180,
                       decoration: const InputDecoration(labelText: 'Judul berita'),
-                      validator: (v) =>
-                          (v ?? '').trim().length < 5 ? 'Minimal 5 karakter' : null,
+                      validator: (v) => (v ?? '').trim().length < 5
+                          ? 'Minimal 5 karakter'
+                          : null,
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
@@ -667,31 +759,158 @@ class _ArticleEditorState extends State<ArticleEditor> {
                           : (v) => setState(() => category = v),
                       validator: (v) => v == null ? 'Pilih kategori' : null,
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: image,
-                      decoration: const InputDecoration(
-                        labelText: 'URL gambar HTTPS / hasil upload (opsional)',
-                      ),
-                      onChanged: (_) => setState(() {}),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Slide gambar',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: ink,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${_slides.length}/$_maxSlides',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: Colors.black54,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    NewsCarousel(_slides, height: 180),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: urlCtrl,
+                            enabled: !busy && !uploading,
+                            decoration: const InputDecoration(
+                              hintText: 'Tempel URL gambar HTTPS...',
+                            ),
+                            onSubmitted: (_) => addImageUrl(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: (busy || uploading) ? null : addImageUrl,
+                          icon: const Icon(Icons.add_link_rounded),
+                          label: const Text('Tambah'),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
-                      onPressed: (busy || uploading) ? null : pickImage,
+                      onPressed: (busy || uploading) ? null : pickImages,
                       icon: uploading
                           ? const SizedBox.square(
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.upload_file),
+                          : const Icon(Icons.add_photo_alternate_outlined),
                       label: Text(
                         uploading
-                            ? 'Mengunggah gambar...'
-                            : 'Pilih gambar dari direktori',
+                            ? uploadStatus
+                            : 'Pilih gambar dari galeri / direktori',
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    NewsImage(image.text, height: 140),
+                    if (_slides.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ...List.generate(_slides.length, (i) {
+                        final url = _slides[i];
+                        final label = url.startsWith('uploads/')
+                            ? 'Upload lokal • ${url.split('/').last}'
+                            : url;
+                        return Card(
+                          key: ValueKey('slide-$i-$url'),
+                          color: Colors.white,
+                          elevation: 0.5,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 68,
+                                  child: NewsImage(url, height: 50),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        i == 0
+                                            ? 'Slide 1 • Sampul'
+                                            : 'Slide ${i + 1}',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: i == 0 ? blue : ink,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Colors.black54,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Geser ke atas',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.arrow_upward_rounded,
+                                    size: 19,
+                                  ),
+                                  onPressed: (busy || uploading || i == 0)
+                                      ? null
+                                      : () => moveSlide(i, -1),
+                                ),
+                                IconButton(
+                                  tooltip: 'Geser ke bawah',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.arrow_downward_rounded,
+                                    size: 19,
+                                  ),
+                                  onPressed:
+                                      (busy ||
+                                          uploading ||
+                                          i == _slides.length - 1)
+                                      ? null
+                                      : () => moveSlide(i, 1),
+                                ),
+                                IconButton(
+                                  tooltip: 'Hapus slide',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 19,
+                                  ),
+                                  onPressed: (busy || uploading)
+                                      ? null
+                                      : () => removeSlide(i),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: content,
@@ -702,8 +921,9 @@ class _ArticleEditorState extends State<ArticleEditor> {
                         labelText: 'Isi berita',
                         alignLabelWithHint: true,
                       ),
-                      validator: (v) =>
-                          (v ?? '').trim().length < 20 ? 'Minimal 20 karakter' : null,
+                      validator: (v) => (v ?? '').trim().length < 20
+                          ? 'Minimal 20 karakter'
+                          : null,
                     ),
                     const SizedBox(height: 16),
                     Row(

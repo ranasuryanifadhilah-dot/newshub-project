@@ -9,16 +9,39 @@ if($action==='articles') {
             }
             reply(200,['data'=>$a]);
         }
-        reply(200,['data'=>query($db,articleSelect().' ORDER BY a.id DESC')->fetchAll()]);
+        $rows=query($db,articleSelect().' ORDER BY a.id DESC')->fetchAll();
+        reply(200,['data'=>attachArticleImages($db,$rows)]);
     }
     $u=requireRole($db,'admin');
     if($method==='POST') {
-        $f=articleFields($db,input()); query($db,'INSERT INTO articles(category_id,title,content,image_url,author_id) VALUES(?,?,?,?,?)',array_merge($f,[$u['id']]));
-        reply(201,['data'=>article($db,(int)$db->lastInsertId())]);
+        [$cat,$title,$content,$cover,$images]=articleFields($db,input());
+        $db->beginTransaction();
+        try {
+            query($db,'INSERT INTO articles(category_id,title,content,image_url,author_id) VALUES(?,?,?,?,?)',[$cat,$title,$content,$cover,$u['id']]);
+            $newId=(int)$db->lastInsertId();
+            saveArticleImages($db,$newId,$images);
+            $db->commit();
+        } catch(Throwable $e) {
+            if($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+        reply(201,['data'=>article($db,$newId)]);
     }
     if($id<1) reply(422,['message'=>'ID berita wajib']);
     article($db,$id);
-    if($method==='PUT') {query($db,'UPDATE articles SET category_id=?,title=?,content=?,image_url=? WHERE id=?',array_merge(articleFields($db,input()),[$id])); reply(200,['data'=>article($db,$id)]);}
+    if($method==='PUT') {
+        [$cat,$title,$content,$cover,$images]=articleFields($db,input());
+        $db->beginTransaction();
+        try {
+            query($db,'UPDATE articles SET category_id=?,title=?,content=?,image_url=? WHERE id=?',[$cat,$title,$content,$cover,$id]);
+            saveArticleImages($db,$id,$images);
+            $db->commit();
+        } catch(Throwable $e) {
+            if($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+        reply(200,['data'=>article($db,$id)]);
+    }
     if($method==='DELETE') {query($db,'DELETE FROM articles WHERE id=?',[$id]); reply(200,['message'=>'Berita dihapus']);}
 }
 if($action==='categories') {

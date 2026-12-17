@@ -69,6 +69,22 @@ String formatTime(String raw) {
   return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
 }
 
+List<String> articleImages(Json a) {
+  final raw = a['images'];
+  final list = <String>[];
+  if (raw is List) {
+    for (final item in raw) {
+      final url = str(item).trim();
+      if (url.isNotEmpty) list.add(url);
+    }
+  }
+  if (list.isEmpty) {
+    final single = str(a['image_url']).trim();
+    if (single.isNotEmpty) list.add(single);
+  }
+  return list;
+}
+
 class NewsImage extends StatelessWidget {
   final String url;
   final double height;
@@ -95,6 +111,154 @@ class NewsImage extends StatelessWidget {
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => placeholder(),
             ),
+    );
+  }
+}
+
+class NewsCarousel extends StatefulWidget {
+  final List<String> images;
+  final double height;
+  const NewsCarousel(this.images, {super.key, this.height = 220});
+
+  @override
+  State<NewsCarousel> createState() => _NewsCarouselState();
+}
+
+class _NewsCarouselState extends State<NewsCarousel> {
+  final _ctrl = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant NewsCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.images.isEmpty) {
+      _index = 0;
+    } else if (_index >= widget.images.length) {
+      _index = widget.images.length - 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _ctrl.hasClients) _ctrl.jumpToPage(_index);
+      });
+    }
+  }
+
+  void _go(int page) {
+    if (!_ctrl.hasClients || page < 0 || page >= widget.images.length) return;
+    _ctrl.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Widget _navButton(IconData icon, VoidCallback onTap) => Material(
+    color: const Color(0x880F172A),
+    shape: const CircleBorder(),
+    child: InkWell(
+      customBorder: const CircleBorder(),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Icon(icon, size: 20, color: Colors.white),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final imgs = widget.images;
+    if (imgs.length <= 1) {
+      return NewsImage(imgs.isEmpty ? '' : imgs.first, height: widget.height);
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        height: widget.height,
+        width: double.infinity,
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _ctrl,
+              itemCount: imgs.length,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (_, i) => NewsImage(imgs[i], height: widget.height),
+            ),
+            if (_index > 0)
+              Positioned(
+                left: 8,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: _navButton(
+                    Icons.chevron_left_rounded,
+                    () => _go(_index - 1),
+                  ),
+                ),
+              ),
+            if (_index < imgs.length - 1)
+              Positioned(
+                right: 8,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: _navButton(
+                    Icons.chevron_right_rounded,
+                    () => _go(_index + 1),
+                  ),
+                ),
+              ),
+            Positioned(
+              top: 10,
+              right: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0x990F172A),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${_index + 1}/${imgs.length}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 10,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  imgs.length,
+                  (i) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == _index ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: i == _index ? Colors.white : Colors.white54,
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black26, blurRadius: 2),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -127,6 +291,48 @@ class NewsCard extends StatelessWidget {
   final bool featured;
   const NewsCard(this.article, this.onTap, {super.key, this.featured = false});
 
+  Widget _thumb(double height) {
+    final imgs = articleImages(article);
+    final cover = imgs.isEmpty ? '' : imgs.first;
+    final image = NewsImage(cover, height: height);
+    if (imgs.length <= 1) return image;
+    return Stack(
+      children: [
+        image,
+        Positioned(
+          right: 6,
+          bottom: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xAA0F172A),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.collections_outlined,
+                  size: 11,
+                  color: Colors.white,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  '${imgs.length}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Card(
     color: Colors.white,
@@ -141,7 +347,7 @@ class NewsCard extends StatelessWidget {
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  NewsImage(str(article['image_url']), height: 200),
+                  _thumb(200),
                   const SizedBox(height: 12),
                   info(),
                 ],
@@ -149,10 +355,7 @@ class NewsCard extends StatelessWidget {
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 102,
-                    child: NewsImage(str(article['image_url']), height: 112),
-                  ),
+                  SizedBox(width: 102, child: _thumb(112)),
                   const SizedBox(width: 12),
                   Expanded(child: info()),
                 ],
