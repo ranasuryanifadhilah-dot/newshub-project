@@ -382,111 +382,129 @@ class _BasicDetailState extends State<BasicDetail> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Detail berita')),
-    body: FutureBuilder<List<dynamic>>(
-      future: future,
-      builder: (c, s) {
-        if (s.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (s.hasError) return LoadError(s.error!, () => setState(reload));
-        final a = s.data![0] as Json;
-        final comments = s.data![1] as List<Json>;
-        return RefreshIndicator(
-          onRefresh: refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(20),
-            children: [
-              ArticleBody(a),
-              const Divider(),
-              Text(
-                'Komentar (${comments.length})',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
+  Widget build(BuildContext context) => FutureBuilder<List<dynamic>>(
+    future: future,
+    builder: (c, s) {
+      final ready =
+          s.connectionState == ConnectionState.done && !s.hasError && s.hasData;
+      final a = ready ? s.data![0] as Json : null;
+      final comments = ready ? s.data![1] as List<Json> : const <Json>[];
+      final grouped = groupComments(comments);
+
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Detail berita'),
+          actions: [
+            if (a != null)
+              IconButton(
+                tooltip: 'Bagikan berita',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => showShareSheet(context, a),
+              ),
+          ],
+        ),
+        body: s.connectionState != ConnectionState.done
+            ? const Center(child: CircularProgressIndicator())
+            : s.hasError || a == null
+            ? LoadError(
+                s.error ?? 'Gagal memuat berita',
+                () => setState(reload),
+              )
+            : RefreshIndicator(
+                onRefresh: refresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    ArticleBody(a),
+                    const Divider(),
+                    Text(
+                      'Komentar (${comments.length})',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 20,
+                      ),
+                    ),
+                    if (comments.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text('Belum ada komentar.'),
+                      ),
+                    ...grouped.roots.map((m) {
+                      final thread =
+                          grouped.replies[number(m['id'])] ?? const <Json>[];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Row(
+                              children: [
+                                Expanded(child: Text(str(m['name']))),
+                                Text(
+                                  formatTime(str(m['created_at'])),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.black45,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: Text(str(m['comment'])),
+                            leading: const CircleAvatar(
+                              child: Icon(Icons.person),
+                            ),
+                          ),
+                          if (thread.isNotEmpty)
+                            Container(
+                              margin: const EdgeInsets.only(left: 20, bottom: 6),
+                              padding: const EdgeInsets.only(left: 10),
+                              decoration: const BoxDecoration(
+                                border: Border(
+                                  left: BorderSide(
+                                    color: Color(0x332563EB),
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                children: thread
+                                    .map(
+                                      (r) => ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const CircleAvatar(
+                                          radius: 14,
+                                          child: Icon(Icons.person, size: 16),
+                                        ),
+                                        title: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(str(r['name'])),
+                                            ),
+                                            Text(
+                                              formatTime(str(r['created_at'])),
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.black45,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        subtitle: Text(str(r['comment'])),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ),
+                        ],
+                      );
+                    }),
+                  ],
                 ),
               ),
-              if (comments.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('Belum ada komentar.'),
-                ),
-              ...() {
-                final grouped = groupComments(comments);
-                return grouped.roots.map((m) {
-                  final thread =
-                      grouped.replies[number(m['id'])] ?? const <Json>[];
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Row(
-                          children: [
-                            Expanded(child: Text(str(m['name']))),
-                            Text(
-                              formatTime(str(m['created_at'])),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Colors.black45,
-                              ),
-                            ),
-                          ],
-                        ),
-                        subtitle: Text(str(m['comment'])),
-                        leading: const CircleAvatar(child: Icon(Icons.person)),
-                      ),
-                      if (thread.isNotEmpty)
-                        Container(
-                          margin: const EdgeInsets.only(left: 20, bottom: 6),
-                          padding: const EdgeInsets.only(left: 10),
-                          decoration: const BoxDecoration(
-                            border: Border(
-                              left: BorderSide(
-                                color: Color(0x332563EB),
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                          child: Column(
-                            children: thread
-                                .map(
-                                  (r) => ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    leading: const CircleAvatar(
-                                      radius: 14,
-                                      child: Icon(Icons.person, size: 16),
-                                    ),
-                                    title: Row(
-                                      children: [
-                                        Expanded(child: Text(str(r['name']))),
-                                        Text(
-                                          formatTime(str(r['created_at'])),
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.black45,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    subtitle: Text(str(r['comment'])),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                        ),
-                    ],
-                  );
-                });
-              }(),
-            ],
-          ),
-        );
-      },
-    ),
+      );
+    },
   );
 }
 

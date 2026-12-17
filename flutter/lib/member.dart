@@ -569,7 +569,16 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     const amber = Color(0xFFD97706);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('NewsHub.')),
+      appBar: AppBar(
+        title: const Text('NewsHub.'),
+        actions: [
+          IconButton(
+            tooltip: 'Bagikan berita',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () => showShareSheet(context, a),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () => load(silent: true),
         child: ListView(
@@ -640,6 +649,23 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                     ),
                   ),
                   onSelected: (_) => _toggleBookmark(),
+                ),
+                ActionChip(
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.black12),
+                  avatar: const Icon(
+                    Icons.share_outlined,
+                    size: 18,
+                    color: ink,
+                  ),
+                  label: const Text(
+                    'Bagikan',
+                    style: TextStyle(
+                      color: ink,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  onPressed: () => showShareSheet(context, a),
                 ),
               ],
             ),

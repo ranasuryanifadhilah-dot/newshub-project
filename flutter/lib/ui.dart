@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
+import 'package:flutter/services.dart';
 
 const ink = Color(0xFF14213D);
 const blue = Color(0xFF2563EB);
@@ -452,4 +453,224 @@ class NewsCard extends StatelessWidget {
       ],
     );
   }
+}
+String formatShareDate(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return '';
+  final dt = DateTime.tryParse(text.replaceFirst(' ', 'T'));
+  if (dt == null) return text.split(' ').first;
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  ];
+  return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+}
+
+String buildArticleShareText(
+  Json article, {
+  bool full = false,
+  bool titleOnly = false,
+}) {
+  final category = str(article['category']).trim();
+  final title = str(article['title']).trim();
+  final author = str(article['author']).trim();
+  final date = formatShareDate(str(article['created_at']));
+
+  final header = category.isNotEmpty ? '[${category.toUpperCase()}] $title' : title;
+  final metaParts = [
+    if (author.isNotEmpty) 'Oleh $author',
+    if (date.isNotEmpty) date,
+  ];
+  final meta = metaParts.join(' • ');
+
+  if (titleOnly) {
+    return [header, if (meta.isNotEmpty) meta, '— NewsHub'].join('\n');
+  }
+
+  final rawContent = str(article['content']).trim();
+  String body = rawContent;
+  if (!full && rawContent.isNotEmpty) {
+    final compact = rawContent.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (compact.length > 240) {
+      final slice = compact.substring(0, 240);
+      final cut = slice.lastIndexOf(' ');
+      body = '${(cut > 160 ? slice.substring(0, cut) : slice).trim()}...';
+    } else {
+      body = compact;
+    }
+  }
+
+  return [
+    header,
+    if (meta.isNotEmpty) meta,
+    if (body.isNotEmpty) '',
+    if (body.isNotEmpty) body,
+    '',
+    'Dibagikan dari NewsHub',
+  ].join('\n');
+}
+
+Future<void> showShareSheet(BuildContext context, Json article) async {
+  Future<void> copy(BuildContext sheet, String text, String label) async {
+    Navigator.pop(sheet);
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (!context.mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('$label disalin ke clipboard'),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (context.mounted) notice(context, 'Gagal menyalin teks: $e');
+    }
+  }
+
+  final previewTitle = str(article['title']).trim();
+  final previewCategory = str(article['category']).trim();
+
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Bagikan berita',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.black12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (previewCategory.isNotEmpty) ...[
+                    Text(
+                      previewCategory.toUpperCase(),
+                      style: const TextStyle(
+                        color: blue,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  Text(
+                    previewTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: ink,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            _ShareOption(
+              icon: Icons.short_text_rounded,
+              title: 'Salin ringkasan berita',
+              subtitle: 'Judul, info penulis, dan cuplikan singkat.',
+              onTap: () => copy(
+                sheet,
+                buildArticleShareText(article),
+                'Ringkasan berita',
+              ),
+            ),
+            const SizedBox(height: 8),
+            _ShareOption(
+              icon: Icons.article_outlined,
+              title: 'Salin teks lengkap',
+              subtitle: 'Seluruh isi berita siap ditempel.',
+              onTap: () => copy(
+                sheet,
+                buildArticleShareText(article, full: true),
+                'Teks lengkap berita',
+              ),
+            ),
+            const SizedBox(height: 8),
+            _ShareOption(
+              icon: Icons.title_rounded,
+              title: 'Salin judul & penulis',
+              subtitle: 'Format singkat untuk referensi cepat.',
+              onTap: () => copy(
+                sheet,
+                buildArticleShareText(article, titleOnly: true),
+                'Judul berita',
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ShareOption extends StatelessWidget {
+  final IconData icon;
+  final String title, subtitle;
+  final VoidCallback onTap;
+
+  const _ShareOption({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: const BorderSide(color: Colors.black12),
+    ),
+    child: ListTile(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      leading: CircleAvatar(
+        backgroundColor: const Color(0x1A2563EB),
+        child: Icon(icon, color: blue, size: 20),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w700,
+          color: ink,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(fontSize: 12, color: Colors.black54),
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.black45),
+      onTap: onTap,
+    ),
+  );
 }
