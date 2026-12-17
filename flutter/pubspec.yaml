@@ -38,6 +38,8 @@ dependencies:
   shared_preferences: ^2.5.6
   image_picker: ^1.2.4
 
+
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

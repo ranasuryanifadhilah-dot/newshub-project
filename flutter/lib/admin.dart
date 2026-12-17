@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'api.dart';
 import 'ui.dart';
@@ -358,7 +358,7 @@ class _ManagePageState extends State<ManagePage> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          '${label} tidak ditemukan untuk "${search.trim()}"',
+                          '$label tidak ditemukan untuk "${search.trim()}"',
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.black54),
                         ),
@@ -652,7 +652,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
-                      value: selected,
+                      initialValue: selected,
                       decoration: const InputDecoration(labelText: 'Kategori'),
                       items: rows
                           .map(

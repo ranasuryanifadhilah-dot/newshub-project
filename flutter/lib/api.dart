@@ -96,10 +96,12 @@ class Api {
     } catch (_) {
       throw Exception('Respons bukan JSON. Periksa URL dan PHP.');
     }
-    if (decoded is! Map<String, dynamic>)
+    if (decoded is! Map<String, dynamic>) {
       throw Exception('Respons tidak valid');
-    if (res.statusCode < 200 || res.statusCode >= 300)
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('HTTP ${res.statusCode}: ${decoded['message']}');
+    }
     return decoded;
   }
 

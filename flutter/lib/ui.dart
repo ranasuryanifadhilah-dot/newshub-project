@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 
 const ink = Color(0xFF14213D);
@@ -93,7 +93,7 @@ class NewsImage extends StatelessWidget {
               height: height,
               width: double.infinity,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => placeholder(),
+              errorBuilder: (_, _, _) => placeholder(),
             ),
     );
   }
