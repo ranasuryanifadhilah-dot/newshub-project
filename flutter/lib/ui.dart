@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
 
 const ink = Color(0xFF14213D);
 const blue = Color(0xFF2563EB);
@@ -454,6 +457,24 @@ class NewsCard extends StatelessWidget {
     );
   }
 }
+const _shareWebBase = String.fromEnvironment('WEB_URL', defaultValue: '');
+
+String buildArticleLink(Json article) {
+  final id = number(article['id']);
+  final webBase = _shareWebBase.trim().replaceAll(RegExp(r'/+$'), '');
+  if (webBase.isNotEmpty) {
+    return id > 0 ? '$webBase/berita/$id' : webBase;
+  }
+  return Uri.parse(Api.base)
+      .replace(
+        queryParameters: {
+          'action': 'articles',
+          if (id > 0) 'id': '$id',
+        },
+      )
+      .toString();
+}
+
 String formatShareDate(String raw) {
   final text = raw.trim();
   if (text.isEmpty) return '';
@@ -469,32 +490,31 @@ String formatShareDate(String raw) {
 String buildArticleShareText(
   Json article, {
   bool full = false,
-  bool titleOnly = false,
+  bool includeLink = false,
 }) {
   final category = str(article['category']).trim();
   final title = str(article['title']).trim();
   final author = str(article['author']).trim();
   final date = formatShareDate(str(article['created_at']));
+  final link = buildArticleLink(article);
 
-  final header = category.isNotEmpty ? '[${category.toUpperCase()}] $title' : title;
+  final header = category.isNotEmpty
+      ? '[${category.toUpperCase()}] $title'
+      : title;
   final metaParts = [
     if (author.isNotEmpty) 'Oleh $author',
     if (date.isNotEmpty) date,
   ];
   final meta = metaParts.join(' • ');
 
-  if (titleOnly) {
-    return [header, if (meta.isNotEmpty) meta, '— NewsHub'].join('\n');
-  }
-
   final rawContent = str(article['content']).trim();
   String body = rawContent;
   if (!full && rawContent.isNotEmpty) {
     final compact = rawContent.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (compact.length > 240) {
-      final slice = compact.substring(0, 240);
+    if (compact.length > 220) {
+      final slice = compact.substring(0, 220);
       final cut = slice.lastIndexOf(' ');
-      body = '${(cut > 160 ? slice.substring(0, cut) : slice).trim()}...';
+      body = '${(cut > 140 ? slice.substring(0, cut) : slice).trim()}...';
     } else {
       body = compact;
     }
@@ -505,33 +525,105 @@ String buildArticleShareText(
     if (meta.isNotEmpty) meta,
     if (body.isNotEmpty) '',
     if (body.isNotEmpty) body,
+    if (includeLink) '',
+    if (includeLink) 'Baca selengkapnya: $link',
     '',
     'Dibagikan dari NewsHub',
   ].join('\n');
 }
 
-Future<void> showShareSheet(BuildContext context, Json article) async {
-  Future<void> copy(BuildContext sheet, String text, String label) async {
-    Navigator.pop(sheet);
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-      if (!context.mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('$label disalin ke clipboard'),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      if (context.mounted) notice(context, 'Gagal menyalin teks: $e');
-    }
-  }
+void _showShareToast(BuildContext context, String msg) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(msg),
+      duration: const Duration(seconds: 2),
+      behavior: SnackBarBehavior.floating,
+    ),
+  );
+}
 
+Future<void> _copyShareText(
+  BuildContext context,
+  String text,
+  String label,
+) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    _showShareToast(context, '$label disalin ke clipboard');
+  } catch (e) {
+    if (context.mounted) notice(context, 'Gagal menyalin teks: $e');
+  }
+}
+
+Future<void> _openExternalShare(
+  BuildContext context,
+  Uri uri, {
+  required String appName,
+  required String fallbackText,
+}) async {
+  try {
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      await Clipboard.setData(ClipboardData(text: fallbackText));
+      if (!context.mounted) return;
+      _showShareToast(
+        context,
+        '$appName tidak tersedia, teks disalin ke clipboard',
+      );
+    }
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: fallbackText));
+    if (!context.mounted) return;
+    _showShareToast(
+      context,
+      'Gagal membuka $appName, teks disalin ke clipboard',
+    );
+  }
+}
+
+Future<void> _shareSystem(BuildContext context, Json article) async {
+  final text = buildArticleShareText(article, includeLink: true);
+  final title = str(article['title']).trim();
+  try {
+    await SharePlus.instance.share(
+      ShareParams(text: text, subject: title.isEmpty ? null : title),
+    );
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    _showShareToast(context, 'Share sistem gagal, teks disalin ke clipboard');
+  }
+}
+
+Future<void> showShareSheet(BuildContext context, Json article) async {
   final previewTitle = str(article['title']).trim();
   final previewCategory = str(article['category']).trim();
+  final imgs = articleImages(article);
+  final cover = imgs.isEmpty ? '' : imgs.first;
+  final link = buildArticleLink(article);
+  final summaryWithLink = buildArticleShareText(article, includeLink: true);
+  final summaryNoLink = buildArticleShareText(article, includeLink: false);
+  final fullWithLink = buildArticleShareText(
+    article,
+    full: true,
+    includeLink: true,
+  );
+  final fullNoLink = buildArticleShareText(
+    article,
+    full: true,
+    includeLink: false,
+  );
+  final xHeader = previewCategory.isNotEmpty
+      ? '[${previewCategory.toUpperCase()}] $previewTitle'
+      : previewTitle;
+
+  void runAfterClose(BuildContext sheet, VoidCallback action) {
+    Navigator.pop(sheet);
+    action();
+  }
 
   await showModalBottomSheet<void>(
     context: context,
@@ -541,88 +633,255 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (sheet) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Bagikan berita',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: ink,
-              ),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Bagikan berita',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Tutup',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Navigator.pop(sheet),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: Colors.black12),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  if (previewCategory.isNotEmpty) ...[
-                    Text(
-                      previewCategory.toUpperCase(),
-                      style: const TextStyle(
-                        color: blue,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                  ],
-                  Text(
-                    previewTitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      color: ink,
-                      height: 1.3,
+                  SizedBox(width: 64, child: NewsImage(cover, height: 52)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (previewCategory.isNotEmpty) ...[
+                          Text(
+                            previewCategory.toUpperCase(),
+                            style: const TextStyle(
+                              color: blue,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                        ],
+                        Text(
+                          previewTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: ink,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            _ShareOption(
-              icon: Icons.short_text_rounded,
-              title: 'Salin ringkasan berita',
-              subtitle: 'Judul, info penulis, dan cuplikan singkat.',
-              onTap: () => copy(
-                sheet,
-                buildArticleShareText(article),
-                'Ringkasan berita',
+            const SizedBox(height: 16),
+            const Text(
+              'Bagikan ke',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.black54,
               ),
             ),
-            const SizedBox(height: 8),
-            _ShareOption(
-              icon: Icons.article_outlined,
-              title: 'Salin teks lengkap',
-              subtitle: 'Seluruh isi berita siap ditempel.',
-              onTap: () => copy(
-                sheet,
-                buildArticleShareText(article, full: true),
-                'Teks lengkap berita',
-              ),
-            ),
-            const SizedBox(height: 8),
-            _ShareOption(
-              icon: Icons.title_rounded,
-              title: 'Salin judul & penulis',
-              subtitle: 'Format singkat untuk referensi cepat.',
-              onTap: () => copy(
-                sheet,
-                buildArticleShareText(article, titleOnly: true),
-                'Judul berita',
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ShareAppItem(
+                    label: 'WhatsApp',
+                    iconWidget: const _WhatsAppBadge(),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _openExternalShare(
+                        context,
+                        Uri.https('wa.me', '/', {'text': summaryWithLink}),
+                        appName: 'WhatsApp',
+                        fallbackText: summaryWithLink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ShareAppItem(
+                    label: 'Telegram',
+                    iconWidget: const _BrandBadge(
+                      color: Color(0xFF229ED9),
+                      child: Icon(
+                        Icons.send_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _openExternalShare(
+                        context,
+                        Uri.https('t.me', '/share/url', {
+                          'url': link,
+                          'text': summaryNoLink,
+                        }),
+                        appName: 'Telegram',
+                        fallbackText: summaryWithLink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ShareAppItem(
+                    label: 'Facebook',
+                    iconWidget: const _BrandBadge(
+                      color: Color(0xFF1877F2),
+                      child: Icon(
+                        Icons.facebook_rounded,
+                        color: Colors.white,
+                        size: 26,
+                      ),
+                    ),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _openExternalShare(
+                        context,
+                        Uri.https('www.facebook.com', '/sharer/sharer.php', {
+                          'u': link,
+                          'quote': xHeader,
+                        }),
+                        appName: 'Facebook',
+                        fallbackText: summaryWithLink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ShareAppItem(
+                    label: 'X',
+                    iconWidget: const _BrandBadge(
+                      color: Color(0xFF0F172A),
+                      child: Text(
+                        'X',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _openExternalShare(
+                        context,
+                        Uri.https('x.com', '/intent/tweet', {
+                          'text': xHeader,
+                          'url': link,
+                        }),
+                        appName: 'X',
+                        fallbackText: summaryWithLink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ShareAppItem(
+                    label: 'Email',
+                    iconWidget: const _BrandBadge(
+                      color: Color(0xFFEA4335),
+                      child: Icon(
+                        Icons.mail_outline_rounded,
+                        color: Colors.white,
+                        size: 23,
+                      ),
+                    ),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _openExternalShare(
+                        context,
+                        Uri(
+                          scheme: 'mailto',
+                          query:
+                              'subject=${Uri.encodeComponent(previewTitle)}'
+                              '&body=${Uri.encodeComponent(fullWithLink)}',
+                        ),
+                        appName: 'Email',
+                        fallbackText: fullWithLink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ShareAppItem(
+                    label: 'Salin link',
+                    iconWidget: const _BrandBadge(
+                      color: Color(0x1A2563EB),
+                      child: Icon(
+                        Icons.link_rounded,
+                        color: blue,
+                        size: 24,
+                      ),
+                    ),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _copyShareText(context, link, 'Link berita'),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ShareAppItem(
+                    label: 'Salin isi',
+                    iconWidget: const _BrandBadge(
+                      color: Color(0x1A2563EB),
+                      child: Icon(
+                        Icons.article_outlined,
+                        color: blue,
+                        size: 23,
+                      ),
+                    ),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _copyShareText(context, fullNoLink, 'Isi berita'),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ShareAppItem(
+                    label: 'Lainnya',
+                    iconWidget: const _BrandBadge(
+                      color: Color(0xFF475569),
+                      child: Icon(
+                        Icons.more_horiz_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                    onTap: () => runAfterClose(
+                      sheet,
+                      () => _shareSystem(context, article),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -632,45 +891,78 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
   );
 }
 
-class _ShareOption extends StatelessWidget {
-  final IconData icon;
-  final String title, subtitle;
+class _BrandBadge extends StatelessWidget {
+  final Color color;
+  final Widget child;
+  const _BrandBadge({required this.color, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 50,
+    height: 50,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    alignment: Alignment.center,
+    child: child,
+  );
+}
+
+class _WhatsAppBadge extends StatelessWidget {
+  const _WhatsAppBadge();
+
+  @override
+  Widget build(BuildContext context) => const _BrandBadge(
+    color: Color(0xFF25D366),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 25),
+        Padding(
+          padding: EdgeInsets.only(bottom: 3),
+          child: Icon(Icons.phone_rounded, color: Color(0xFF25D366), size: 12),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ShareAppItem extends StatelessWidget {
+  final String label;
+  final Widget iconWidget;
   final VoidCallback onTap;
 
-  const _ShareOption({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
+  const _ShareAppItem({
+    required this.label,
+    required this.iconWidget,
     required this.onTap,
   });
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
+  Widget build(BuildContext context) => SizedBox(
+    width: 68,
+    child: InkWell(
       borderRadius: BorderRadius.circular(14),
-      side: const BorderSide(color: Colors.black12),
-    ),
-    child: ListTile(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      leading: CircleAvatar(
-        backgroundColor: const Color(0x1A2563EB),
-        child: Icon(icon, color: blue, size: 20),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 14.5,
-          fontWeight: FontWeight.w700,
-          color: ink,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            iconWidget,
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: ink,
+              ),
+            ),
+          ],
         ),
       ),
-      subtitle: Text(
-        subtitle,
-        style: const TextStyle(fontSize: 12, color: Colors.black54),
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.black45),
-      onTap: onTap,
     ),
   );
 }
