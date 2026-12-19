@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'ui.dart';
@@ -208,7 +208,7 @@ class PhoneFrame extends StatelessWidget {
     final mq = MediaQuery.of(context);
 
     return ColoredBox(
-      color: const Color(0xFF0F172A),
+      color: const Color(0xFF1D1015),
       child: Center(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -217,9 +217,12 @@ class PhoneFrame extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
+                color: const Color(0xFF421B29),
                 borderRadius: BorderRadius.circular(52),
-                border: Border.all(color: Colors.white12, width: 2),
+                border: Border.all(
+                  color: const Color(0x33D28B96),
+                  width: 2,
+                ),
                 boxShadow: const [
                   BoxShadow(
                     color: Colors.black54,

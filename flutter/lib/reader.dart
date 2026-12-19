@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'api.dart';
 import 'ui.dart';
 
@@ -20,6 +21,13 @@ class ReaderPage extends StatefulWidget {
 }
 
 class _ReaderPageState extends State<ReaderPage> {
+  static const _sortLabels = {
+    'latest': 'Terbaru',
+    'likes': 'Like terbanyak',
+    'comments': 'Komentar terbanyak',
+    'oldest': 'Terlama',
+  };
+
   late Future<List<List<Json>>> future;
   final searchCtrl = TextEditingController();
   String search = '', category = 'Semua', sortBy = 'latest';
@@ -78,16 +86,27 @@ class _ReaderPageState extends State<ReaderPage> {
             (a) =>
                 (chosen == 'Semua' || a['category'] == chosen) &&
                 (query.isEmpty ||
-                    '${a['title']} ${a['content']}'
-                        .toLowerCase()
-                        .contains(query)),
+                    '${a['title']} ${a['content']}'.toLowerCase().contains(
+                      query,
+                    )) &&
+                (sortBy != 'likes' || number(a['likes']) > 0) &&
+                (sortBy != 'comments' || number(a['comment_count']) > 0),
           )
           .toList();
 
       rows.sort((a, b) {
         if (sortBy == 'likes') {
-          final byLikes = number(b['likes']).compareTo(number(a['likes']));
-          if (byLikes != 0) return byLikes;
+          final cmp = number(b['likes']).compareTo(number(a['likes']));
+          if (cmp != 0) return cmp;
+        } else if (sortBy == 'comments') {
+          final cmp = number(b['comment_count']).compareTo(
+            number(a['comment_count']),
+          );
+          if (cmp != 0) return cmp;
+        } else if (sortBy == 'oldest') {
+          final byDate = str(a['created_at']).compareTo(str(b['created_at']));
+          if (byDate != 0) return byDate;
+          return number(a['id']).compareTo(number(b['id']));
         }
         final byDate = str(b['created_at']).compareTo(str(a['created_at']));
         if (byDate != 0) return byDate;
@@ -169,29 +188,86 @@ class _ReaderPageState extends State<ReaderPage> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const Icon(Icons.sort_rounded, size: 17, color: Colors.black54),
-                const SizedBox(width: 6),
-                const Text(
-                  'Urutkan:',
-                  style: TextStyle(
+                PopupMenuButton<String>(
+                  initialValue: sortBy,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  onSelected: (v) => setState(() => sortBy = v),
+                  itemBuilder: (_) => _sortLabels.entries
+                      .map(
+                        (e) => PopupMenuItem<String>(
+                          value: e.key,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.check_rounded,
+                                size: 17,
+                                color: sortBy == e.key
+                                    ? cherryPrimary
+                                    : Colors.transparent,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                e.value,
+                                style: TextStyle(
+                                  color: sortBy == e.key ? cherryPrimary : ink,
+                                  fontWeight: sortBy == e.key
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cherrySoft,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0x33702B40)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.sort_rounded,
+                          size: 16,
+                          color: cherryPrimary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _sortLabels[sortBy] ?? 'Terbaru',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: cherryPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: cherryPrimary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${rows.length} berita',
+                  style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: Colors.black54,
                   ),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Terbaru'),
-                  selected: sortBy == 'latest',
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => sortBy = 'latest'),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Like terbanyak'),
-                  selected: sortBy == 'likes',
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => sortBy = 'likes'),
                 ),
               ],
             ),
@@ -238,6 +314,30 @@ class _ReaderPageState extends State<ReaderPage> {
         actionLabel: widget.onExplore != null ? 'Jelajahi berita' : null,
         actionIcon: Icons.explore_outlined,
         onAction: widget.onExplore,
+      );
+    }
+
+    if (sortBy == 'likes') {
+      return _EmptyBox(
+        icon: Icons.thumb_up_alt_outlined,
+        title: 'Belum ada berita dengan like',
+        subtitle:
+            'Berita akan muncul di sini setelah ada yang memberikan like.',
+        actionLabel: 'Tampilkan terbaru',
+        actionIcon: Icons.refresh_rounded,
+        onAction: resetFilters,
+      );
+    }
+
+    if (sortBy == 'comments') {
+      return _EmptyBox(
+        icon: Icons.chat_bubble_outline_rounded,
+        title: 'Belum ada berita dengan komentar',
+        subtitle:
+            'Berita akan muncul di sini setelah ada yang memberikan komentar.',
+        actionLabel: 'Tampilkan terbaru',
+        actionIcon: Icons.refresh_rounded,
+        onAction: resetFilters,
       );
     }
 
@@ -294,7 +394,7 @@ class _EmptyBox extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: const BoxDecoration(
-            color: Color(0x1A2563EB),
+            color: cherrySoft,
             shape: BoxShape.circle,
           ),
           child: Icon(icon, size: 38, color: blue),
@@ -335,6 +435,30 @@ class BasicDetail extends StatefulWidget {
   State<BasicDetail> createState() => _BasicDetailState();
 }
 
+({List<Json> roots, Map<int, List<Json>> replies}) groupComments(
+  List<Json> comments,
+) {
+  final ids = comments.map((m) => number(m['id'])).toSet();
+  final roots = <Json>[];
+  final replies = <int, List<Json>>{};
+
+  for (final m in comments) {
+    final parentId = number(m['parent_id']);
+    if (parentId > 0 && ids.contains(parentId)) {
+      replies.putIfAbsent(parentId, () => []).add(m);
+    } else {
+      roots.add(m);
+    }
+  }
+
+  roots.sort((a, b) => number(b['id']).compareTo(number(a['id'])));
+  for (final list in replies.values) {
+    list.sort((a, b) => number(a['id']).compareTo(number(b['id'])));
+  }
+
+  return (roots: roots, replies: replies);
+}
+
 class _BasicDetailState extends State<BasicDetail> {
   late Future<List<dynamic>> future;
   @override
@@ -358,50 +482,134 @@ class _BasicDetailState extends State<BasicDetail> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Detail berita')),
-    body: FutureBuilder<List<dynamic>>(
-      future: future,
-      builder: (c, s) {
-        if (s.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (s.hasError) return LoadError(s.error!, () => setState(reload));
-        final a = s.data![0] as Json;
-        final comments = s.data![1] as List<Json>;
-        return RefreshIndicator(
-          onRefresh: refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(20),
-            children: [
-              ArticleBody(a),
-              const Divider(),
-              Text(
-                'Komentar (${comments.length})',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
+  Widget build(BuildContext context) => FutureBuilder<List<dynamic>>(
+    future: future,
+    builder: (c, s) {
+      final ready =
+          s.connectionState == ConnectionState.done && !s.hasError && s.hasData;
+      final a = ready ? s.data![0] as Json : null;
+      final comments = ready ? s.data![1] as List<Json> : const <Json>[];
+      final grouped = groupComments(comments);
+
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Detail berita'),
+          actions: [
+            if (a != null)
+              IconButton(
+                tooltip: 'Bagikan berita',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => showShareSheet(context, a),
+              ),
+          ],
+        ),
+        body: s.connectionState != ConnectionState.done
+            ? const Center(child: CircularProgressIndicator())
+            : s.hasError || a == null
+            ? LoadError(
+                s.error ?? 'Gagal memuat berita',
+                () => setState(reload),
+              )
+            : RefreshIndicator(
+                onRefresh: refresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    ArticleBody(a),
+                    const Divider(),
+                    Text(
+                      'Komentar (${comments.length})',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 20,
+                        color: ink,
+                      ),
+                    ),
+                    if (comments.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text('Belum ada komentar.'),
+                      ),
+                    ...grouped.roots.map((m) {
+                      final thread =
+                          grouped.replies[number(m['id'])] ?? const <Json>[];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Row(
+                              children: [
+                                Expanded(child: Text(str(m['name']))),
+                                Text(
+                                  formatTime(str(m['created_at'])),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.black45,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: Text(str(m['comment'])),
+                            leading: const CircleAvatar(
+                              backgroundColor: cherrySoft,
+                              foregroundColor: cherryPrimary,
+                              child: Icon(Icons.person),
+                            ),
+                          ),
+                          if (thread.isNotEmpty)
+                            Container(
+                              margin: const EdgeInsets.only(left: 20, bottom: 6),
+                              padding: const EdgeInsets.only(left: 10),
+                              decoration: const BoxDecoration(
+                                border: Border(
+                                  left: BorderSide(
+                                    color: Color(0x4DA64C61),
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                children: thread
+                                    .map(
+                                      (r) => ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const CircleAvatar(
+                                          radius: 14,
+                                          backgroundColor: cherrySoft,
+                                          foregroundColor: cherryPrimary,
+                                          child: Icon(Icons.person, size: 16),
+                                        ),
+                                        title: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(str(r['name'])),
+                                            ),
+                                            Text(
+                                              formatTime(str(r['created_at'])),
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.black45,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        subtitle: Text(str(r['comment'])),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ),
+                        ],
+                      );
+                    }),
+                  ],
                 ),
               ),
-              if (comments.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('Belum ada komentar.'),
-                ),
-              ...comments.map(
-                (m) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(str(m['name'])),
-                  subtitle: Text(str(m['comment'])),
-                  leading: const CircleAvatar(child: Icon(Icons.person)),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ),
+      );
+    },
   );
 }
 
@@ -416,7 +624,7 @@ class ArticleBody extends StatelessWidget {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: const Color(0x1A2563EB),
+          color: cherrySoft,
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
@@ -441,11 +649,11 @@ class ArticleBody extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       Text(
-        '${a['author']} • ${formatTime(str(a['created_at']))}',
+        '${a['author']} • ${formatDateTime(str(a['created_at']))}',
         style: const TextStyle(color: Colors.black54, fontSize: 13),
       ),
       const SizedBox(height: 18),
-      NewsImage(str(a['image_url']), height: 220),
+      NewsCarousel(articleImages(a), height: 220),
       const SizedBox(height: 20),
       Text(
         str(a['content']),

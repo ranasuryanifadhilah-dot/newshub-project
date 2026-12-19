@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'reader.dart';
@@ -13,7 +13,11 @@ class InteractiveDetail extends StatefulWidget {
 
 class _InteractiveDetailState extends State<InteractiveDetail> {
   final comment = TextEditingController();
+  final commentFocus = FocusNode();
+  final _inputKey = GlobalKey();
+  final Set<int> _likingComments = {};
   Json? article;
+  Json? replyTo;
   List<Json> comments = [];
   bool loading = true, busy = false;
   Object? error;
@@ -27,6 +31,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
   @override
   void dispose() {
     comment.dispose();
+    commentFocus.dispose();
     super.dispose();
   }
 
@@ -43,9 +48,15 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
         api.list('comments', id: widget.id),
       ]);
       if (!mounted) return;
+      final loadedComments = res[1] as List<Json>;
+      final targetStillExists = replyTo == null ||
+          loadedComments.any(
+            (m) => number(m['id']) == number(replyTo!['root_id']),
+          );
       setState(() {
         article = Map<String, dynamic>.from(res[0] as Map);
-        comments = res[1] as List<Json>;
+        comments = loadedComments;
+        if (!targetStillExists) replyTo = null;
         loading = false;
         error = null;
       });
@@ -67,6 +78,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
+        backgroundColor: ink,
         content: Text(msg),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
@@ -98,17 +110,25 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                 child: Container(
                   padding: const EdgeInsets.all(14),
                   decoration: const BoxDecoration(
-                    color: Color(0x1A2563EB),
+                    color: cherrySoft,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.lock_open_rounded, color: blue, size: 30),
+                  child: const Icon(
+                    Icons.lock_open_rounded,
+                    color: blue,
+                    size: 30,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
               Text(
                 'Masuk untuk $actionText',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: ink),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
               ),
               const SizedBox(height: 6),
               const Text(
@@ -201,10 +221,16 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
       busy = true;
       article!['bookmarked'] = nextSaved;
     });
-    _toast(nextSaved ? 'Berita disimpan ke koleksi' : 'Dihapus dari berita tersimpan');
+    _toast(
+      nextSaved ? 'Berita disimpan ke koleksi' : 'Dihapus dari berita tersimpan',
+    );
 
     try {
-      await api.request(nextSaved ? 'PUT' : 'DELETE', 'bookmarks', id: widget.id);
+      await api.request(
+        nextSaved ? 'PUT' : 'DELETE',
+        'bookmarks',
+        id: widget.id,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => article!['bookmarked'] = prevSaved);
@@ -212,6 +238,94 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> _toggleCommentLike(Json m) async {
+    final commentId = number(m['id']);
+    if (commentId < 1 || _likingComments.contains(commentId)) return;
+    if (!await _ensureMember('menyukai komentar') || !mounted) return;
+
+    final index = comments.indexWhere((c) => number(c['id']) == commentId);
+    if (index == -1) return;
+
+    final target = comments[index];
+    final prevLiked =
+        target['liked_by_me'] == true || str(target['liked_by_me']) == '1';
+    final prevCount = number(target['like_count']);
+    final nextLiked = !prevLiked;
+    final nextCount =
+        nextLiked ? prevCount + 1 : (prevCount - 1).clamp(0, 1 << 30);
+
+    setState(() {
+      _likingComments.add(commentId);
+      target['liked_by_me'] = nextLiked;
+      target['like_count'] = nextCount;
+    });
+    _toast(nextLiked ? 'Komentar disukai' : 'Like komentar dibatalkan');
+
+    try {
+      await api.request(
+        nextLiked ? 'PUT' : 'DELETE',
+        'comment_likes',
+        id: commentId,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        final idx = comments.indexWhere((c) => number(c['id']) == commentId);
+        if (idx != -1) {
+          comments[idx]['liked_by_me'] = prevLiked;
+          comments[idx]['like_count'] = prevCount;
+        }
+      });
+      notice(context, e);
+    } finally {
+      if (mounted) setState(() => _likingComments.remove(commentId));
+    }
+  }
+
+  Future<void> _startReply(Json target) async {
+    if (busy) return;
+    if (!await _ensureMember('membalas komentar') || !mounted) return;
+
+    final targetId = number(target['id']);
+    final parentId = number(target['parent_id']);
+    final rootId = parentId > 0 ? parentId : targetId;
+    final targetName = str(target['name']);
+
+    setState(() {
+      replyTo = {
+        'id': targetId,
+        'root_id': rootId,
+        'name': targetName,
+        'comment': str(target['comment']),
+      };
+      if (parentId > 0 && comment.text.trim().isEmpty && targetName.isNotEmpty) {
+        final mention = '@$targetName ';
+        comment.value = TextEditingValue(
+          text: mention,
+          selection: TextSelection.collapsed(offset: mention.length),
+        );
+      }
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _inputKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+          alignment: 0.2,
+        );
+      }
+      commentFocus.requestFocus();
+    });
+  }
+
+  void _cancelReply() {
+    setState(() => replyTo = null);
   }
 
   Future<void> _sendComment() async {
@@ -222,13 +336,19 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
       _toast('Komentar tidak boleh kosong');
       return;
     }
+    final target = replyTo;
+    final body = <String, dynamic>{
+      'comment': text,
+      if (target != null) 'parent_id': number(target['root_id']),
+    };
     setState(() => busy = true);
     try {
-      await api.request('POST', 'comments', id: widget.id, body: {'comment': text});
+      await api.request('POST', 'comments', id: widget.id, body: body);
       if (!mounted) return;
       comment.clear();
+      setState(() => replyTo = null);
       FocusScope.of(context).unfocus();
-      _toast('Komentar terkirim');
+      _toast(target != null ? 'Balasan terkirim' : 'Komentar terkirim');
       await load(silent: true);
     } catch (e) {
       if (mounted) notice(context, e);
@@ -237,15 +357,24 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     }
   }
 
-  Future<void> _deleteComment(Json m) async {
+  Future<void> _deleteComment(Json m, {int replyCount = 0}) async {
     if (busy) return;
-    if (!await confirm(context, 'Hapus komentar?', 'Komentar Anda akan dihapus.') || !mounted) {
+    final message = replyCount > 0
+        ? 'Komentar Anda beserta $replyCount balasan akan dihapus.'
+        : 'Komentar Anda akan dihapus.';
+    if (!await confirm(context, 'Hapus komentar?', message) || !mounted) {
       return;
     }
+    final deletedId = number(m['id']);
     setState(() => busy = true);
     try {
-      await api.request('DELETE', 'comments', id: number(m['id']));
+      await api.request('DELETE', 'comments', id: deletedId);
       if (!mounted) return;
+      if (replyTo != null &&
+          (number(replyTo!['root_id']) == deletedId ||
+              number(replyTo!['id']) == deletedId)) {
+        setState(() => replyTo = null);
+      }
       _toast('Komentar dihapus');
       await load(silent: true);
     } catch (e) {
@@ -253,6 +382,183 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Widget _commentTile(
+    Json m, {
+    bool isReply = false,
+    int replyCount = 0,
+  }) {
+    final commentId = number(m['id']);
+    final canDelete =
+        api.member && number(m['user_id']) == number(api.user?['id']);
+    final liked = m['liked_by_me'] == true || str(m['liked_by_me']) == '1';
+    final likeCount = number(m['like_count']);
+    final isLiking = _likingComments.contains(commentId);
+
+    return Card(
+      color: isReply ? paper : Colors.white,
+      elevation: isReply ? 0 : 0.5,
+      margin: EdgeInsets.only(top: isReply ? 6 : 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: isReply
+            ? const BorderSide(color: Color(0x26702B40))
+            : BorderSide.none,
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          isReply ? 10 : 12,
+          10,
+          isReply ? 8 : 10,
+          6,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: isReply ? 14 : 18,
+              backgroundColor: cherrySoft,
+              foregroundColor: cherryPrimary,
+              child: Icon(
+                Icons.person_outline,
+                size: isReply ? 16 : 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          str(m['name']),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: isReply ? 13.5 : 14.5,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        formatTime(str(m['created_at'])),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.black45,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    str(m['comment']),
+                    style: const TextStyle(height: 1.4),
+                  ),
+                  if (!api.admin || canDelete || likeCount > 0) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        if (!api.admin) ...[
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: liked ? blue : Colors.black54,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: isLiking
+                                ? null
+                                : () => _toggleCommentLike(m),
+                            icon: Icon(
+                              liked
+                                  ? Icons.thumb_up_alt_rounded
+                                  : Icons.thumb_up_alt_outlined,
+                              size: 15,
+                            ),
+                            label: Text(
+                              likeCount > 0 ? '$likeCount' : 'Suka',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight:
+                                    liked ? FontWeight.w700 : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.black54,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: busy ? null : () => _startReply(m),
+                            icon: const Icon(Icons.reply_rounded, size: 15),
+                            label: const Text(
+                              'Balas',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        ] else if (likeCount > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.thumb_up_alt_outlined,
+                                  size: 14,
+                                  color: Colors.black54,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '$likeCount',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const Spacer(),
+                        if (canDelete)
+                          IconButton(
+                            tooltip: 'Hapus komentar',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.delete_outline, size: 19),
+                            onPressed: busy
+                                ? null
+                                : () => _deleteComment(
+                                    m,
+                                    replyCount: isReply ? 0 : replyCount,
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -275,12 +581,22 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final isLiked = reaction == 'like';
     final isDisliked = reaction == 'dislike';
     final saved = a['bookmarked'] == true;
+    final grouped = groupComments(comments);
 
     const red = Color(0xFFDC2626);
     const amber = Color(0xFFD97706);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('NewsHub.')),
+      appBar: AppBar(
+        title: const Text('NewsHub.'),
+        actions: [
+          IconButton(
+            tooltip: 'Bagikan berita',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () => showShareSheet(context, a),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () => load(silent: true),
         child: ListView(
@@ -296,10 +612,12 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                   showCheckmark: false,
                   selected: isLiked,
                   backgroundColor: Colors.white,
-                  selectedColor: const Color(0x1F2563EB),
+                  selectedColor: cherrySoft,
                   side: BorderSide(color: isLiked ? blue : Colors.black12),
                   avatar: Icon(
-                    isLiked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined,
+                    isLiked
+                        ? Icons.thumb_up_alt_rounded
+                        : Icons.thumb_up_alt_outlined,
                     size: 18,
                     color: isLiked ? blue : ink,
                   ),
@@ -319,7 +637,9 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                   selectedColor: const Color(0x1ADC2626),
                   side: BorderSide(color: isDisliked ? red : Colors.black12),
                   avatar: Icon(
-                    isDisliked ? Icons.thumb_down_alt_rounded : Icons.thumb_down_alt_outlined,
+                    isDisliked
+                        ? Icons.thumb_down_alt_rounded
+                        : Icons.thumb_down_alt_outlined,
                     size: 18,
                     color: isDisliked ? red : ink,
                   ),
@@ -327,7 +647,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                     '${a['dislikes']} Dislike',
                     style: TextStyle(
                       color: isDisliked ? red : ink,
-                      fontWeight: isDisliked ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight:
+                          isDisliked ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                   onSelected: (_) => _toggleReaction('dislike'),
@@ -339,7 +660,9 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                   selectedColor: const Color(0x1FD97706),
                   side: BorderSide(color: saved ? amber : Colors.black12),
                   avatar: Icon(
-                    saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                    saved
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
                     size: 18,
                     color: saved ? amber : ink,
                   ),
@@ -358,25 +681,96 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
             const Divider(),
             Text(
               'Diskusi (${comments.length})',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
             ),
             const SizedBox(height: 12),
-            if (api.member) ...[
-              TextField(
-                controller: comment,
-                maxLength: 1000,
-                maxLines: 3,
-                decoration: const InputDecoration(hintText: 'Tulis komentar Anda...'),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.icon(
-                  onPressed: busy ? null : _sendComment,
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                  label: const Text('Kirim'),
+            if (api.member)
+              Container(
+                key: _inputKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (replyTo != null)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cherrySoft,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0x4DA64C61)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.reply_rounded,
+                              size: 17,
+                              color: blue,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Membalas ${str(replyTo!['name'])}',
+                                    style: const TextStyle(
+                                      color: blue,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (str(replyTo!['comment']).isNotEmpty)
+                                    Text(
+                                      str(replyTo!['comment']),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.black54,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Batal balas',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: busy ? null : _cancelReply,
+                            ),
+                          ],
+                        ),
+                      ),
+                    TextField(
+                      controller: comment,
+                      focusNode: commentFocus,
+                      maxLength: 1000,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        hintText: replyTo != null
+                            ? 'Tulis balasan untuk ${str(replyTo!['name'])}...'
+                            : 'Tulis komentar Anda...',
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.icon(
+                        onPressed: busy ? null : _sendComment,
+                        icon: const Icon(Icons.send_rounded, size: 18),
+                        label: Text(replyTo != null ? 'Kirim balasan' : 'Kirim'),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ] else if (!api.admin)
+              )
+            else if (!api.admin)
               OutlinedButton.icon(
                 onPressed: () => _ensureMember('berkomentar'),
                 icon: const Icon(Icons.login_rounded),
@@ -385,40 +779,39 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
             if (comments.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
-                child: Text('Belum ada komentar. Jadilah yang pertama berkomentar!', style: TextStyle(color: Colors.black54)),
-              ),
-            ...comments.map(
-              (m) => Card(
-                color: Colors.white,
-                elevation: 0.5,
-                margin: const EdgeInsets.only(top: 10),
-                child: ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text(str(m['name']), style: const TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                      Text(
-                        formatTime(str(m['created_at'])),
-                        style: const TextStyle(fontSize: 11, color: Colors.black45),
-                      ),
-                    ],
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(str(m['comment'])),
-                  ),
-                  trailing: api.member && number(m['user_id']) == number(api.user?['id'])
-                      ? IconButton(
-                          tooltip: 'Hapus komentar',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: busy ? null : () => _deleteComment(m),
-                        )
-                      : null,
+                child: Text(
+                  'Belum ada komentar. Jadilah yang pertama berkomentar!',
+                  style: TextStyle(color: Colors.black54),
                 ),
               ),
-            ),
+            ...grouped.roots.map((m) {
+              final thread = grouped.replies[number(m['id'])] ?? const <Json>[];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _commentTile(m, replyCount: thread.length),
+                  if (thread.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(left: 20, top: 2),
+                      padding: const EdgeInsets.only(left: 10),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          left: BorderSide(
+                            color: Color(0x4DA64C61),
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: thread
+                            .map((r) => _commentTile(r, isReply: true))
+                            .toList(),
+                      ),
+                    ),
+                ],
+              );
+            }),
           ],
         ),
       ),
