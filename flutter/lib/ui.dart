@@ -4,28 +4,87 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+// Palet Dark Plum & Dusty Rose (nama ink, blue, paper dipertahankan agar file lain aman)
+const ink = Color(0xFF1D1015);
+const cherryDeep = Color(0xFF421B29);
+const cherryPrimary = Color(0xFF702B40);
+const blue = Color(0xFFA64C61);
+const cherryHighlight = Color(0xFFD28B96);
+const cherrySoft = Color(0xFFF1DDE0);
+const paper = Color(0xFFFCF7F8);
 
-const ink = Color(0xFF14213D);
-const blue = Color(0xFF2563EB);
-const paper = Color(0xFFF1F5F9);
-
-final newsTheme = ThemeData(
+ThemeData get newsTheme => ThemeData(
   useMaterial3: true,
-  colorScheme: ColorScheme.fromSeed(seedColor: blue),
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: cherryPrimary,
+    primary: cherryPrimary,
+    onPrimary: Colors.white,
+    secondary: blue,
+    onSecondary: Colors.white,
+    secondaryContainer: cherrySoft,
+    onSecondaryContainer: ink,
+    surface: Colors.white,
+    onSurface: ink,
+  ),
   scaffoldBackgroundColor: paper,
-  appBarTheme: const AppBarTheme(backgroundColor: paper, foregroundColor: ink),
+  appBarTheme: const AppBarTheme(
+    backgroundColor: paper,
+    foregroundColor: ink,
+    surfaceTintColor: Colors.transparent,
+  ),
+  navigationBarTheme: const NavigationBarThemeData(
+    backgroundColor: Color(0xFFFAF1F3),
+    indicatorColor: cherrySoft,
+    iconTheme: WidgetStatePropertyAll(IconThemeData(color: ink)),
+    labelTextStyle: WidgetStatePropertyAll(
+      TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+  ),
+  chipTheme: ChipThemeData(
+    backgroundColor: Colors.white,
+    selectedColor: cherrySoft,
+    checkmarkColor: cherryPrimary,
+    labelStyle: const TextStyle(color: ink),
+    secondaryLabelStyle: const TextStyle(
+      color: cherryPrimary,
+      fontWeight: FontWeight.w600,
+    ),
+    side: const BorderSide(color: Color(0x33702B40)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  ),
   inputDecorationTheme: InputDecorationTheme(
     filled: true,
     fillColor: Colors.white,
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: Color(0x44421B29)),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: Color(0x44421B29)),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: cherryHighlight, width: 1.8),
+    ),
   ),
   filledButtonTheme: FilledButtonThemeData(
-    style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+    style: FilledButton.styleFrom(
+      backgroundColor: cherryPrimary,
+      foregroundColor: Colors.white,
+      minimumSize: const Size(0, 48),
+    ),
+  ),
+  textButtonTheme: TextButtonThemeData(
+    style: TextButton.styleFrom(foregroundColor: cherryPrimary),
   ),
 );
 
 void notice(BuildContext c, Object x) => ScaffoldMessenger.of(c).showSnackBar(
-  SnackBar(content: Text('$x'.replaceFirst('Exception: ', ''))),
+  SnackBar(
+    backgroundColor: ink,
+    content: Text('$x'.replaceFirst('Exception: ', '')),
+  ),
 );
 
 Future<bool> confirm(BuildContext c, String title, String text) async =>
@@ -73,6 +132,22 @@ String formatTime(String raw) {
   return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
 }
 
+String formatDateTime(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return '';
+  final dt = DateTime.tryParse(text.replaceFirst(' ', 'T'));
+  if (dt == null) return text;
+
+  final local = dt.toLocal();
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  ];
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
+  return '${local.day} ${months[local.month - 1]} ${local.year}, $hh:$mm';
+}
+
 List<String> articleImages(Json a) {
   final raw = a['images'];
   final list = <String>[];
@@ -99,9 +174,9 @@ class NewsImage extends StatelessWidget {
     final resolved = api.resolveImage(url);
     Widget placeholder() => Container(
       height: height,
-      color: ink,
+      color: cherryDeep,
       child: const Center(
-        child: Icon(Icons.newspaper_rounded, color: Colors.white70, size: 42),
+        child: Icon(Icons.newspaper_rounded, color: cherrySoft, size: 42),
       ),
     );
     return ClipRRect(
@@ -161,7 +236,7 @@ class _NewsCarouselState extends State<NewsCarousel> {
   }
 
   Widget _navButton(IconData icon, VoidCallback onTap) => Material(
-    color: const Color(0x880F172A),
+    color: const Color(0x881D1015),
     shape: const CircleBorder(),
     child: InkWell(
       customBorder: const CircleBorder(),
@@ -223,7 +298,7 @@ class _NewsCarouselState extends State<NewsCarousel> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0x990F172A),
+                  color: const Color(0x991D1015),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
@@ -279,7 +354,7 @@ class LoadError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.cloud_off, size: 42),
+          const Icon(Icons.cloud_off, size: 42, color: cherryPrimary),
           const SizedBox(height: 12),
           Text('$error', textAlign: TextAlign.center),
           TextButton(onPressed: retry, child: const Text('Coba lagi')),
@@ -309,7 +384,7 @@ class NewsCard extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
-              color: const Color(0xAA0F172A),
+              color: const Color(0xAA1D1015),
               borderRadius: BorderRadius.circular(999),
             ),
             child: Row(
@@ -380,7 +455,7 @@ class NewsCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
           decoration: BoxDecoration(
-            color: const Color(0x1A2563EB),
+            color: cherrySoft,
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text(
@@ -457,6 +532,7 @@ class NewsCard extends StatelessWidget {
     );
   }
 }
+
 const _shareWebBase = String.fromEnvironment('WEB_URL', defaultValue: '');
 
 String buildArticleLink(Json article) {
@@ -537,6 +613,7 @@ void _showShareToast(BuildContext context, String msg) {
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
     SnackBar(
+      backgroundColor: ink,
       content: Text(msg),
       duration: const Duration(seconds: 2),
       behavior: SnackBarBehavior.floating,
@@ -663,9 +740,9 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
+                color: paper,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.black12),
+                border: Border.all(color: const Color(0x26702B40)),
               ),
               child: Row(
                 children: [
@@ -837,7 +914,7 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                   _ShareAppItem(
                     label: 'Salin link',
                     iconWidget: const _BrandBadge(
-                      color: Color(0x1A2563EB),
+                      color: cherrySoft,
                       child: Icon(
                         Icons.link_rounded,
                         color: blue,
@@ -853,7 +930,7 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                   _ShareAppItem(
                     label: 'Salin isi',
                     iconWidget: const _BrandBadge(
-                      color: Color(0x1A2563EB),
+                      color: cherrySoft,
                       child: Icon(
                         Icons.article_outlined,
                         color: blue,
@@ -869,7 +946,7 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                   _ShareAppItem(
                     label: 'Lainnya',
                     iconWidget: const _BrandBadge(
-                      color: Color(0xFF475569),
+                      color: cherryDeep,
                       child: Icon(
                         Icons.more_horiz_rounded,
                         color: Colors.white,

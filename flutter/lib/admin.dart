@@ -386,7 +386,7 @@ class _ManagePageState extends State<ManagePage> {
                   itemBuilder: (c, i) {
                     final row = rows[i];
                     final subtitleText = news
-                        ? '${str(row['category'])} • ${formatTime(str(row['created_at']))}'
+                        ? '${str(row['category'])} • ${formatDateTime(str(row['created_at']))}'
                         : moderation
                         ? '${str(row['title'])}\n${str(row['comment'])}'
                         : members
@@ -704,18 +704,11 @@ class _ArticleEditorState extends State<ArticleEditor> {
       final selected = rows.any((r) => number(r['id']) == category)
           ? category
           : null;
+      final ready = s.connectionState == ConnectionState.done && !s.hasError;
 
       return Scaffold(
         appBar: AppBar(
           title: Text(widget.row == null ? 'Tulis berita' : 'Edit berita'),
-          actions: [
-            if (s.connectionState == ConnectionState.done && !s.hasError)
-              IconButton(
-                tooltip: 'Preview berita',
-                onPressed: (busy || uploading) ? null : () => preview(rows),
-                icon: const Icon(Icons.visibility_outlined),
-              ),
-          ],
         ),
         body: s.connectionState != ConnectionState.done
             ? const Center(child: CircularProgressIndicator())
@@ -727,7 +720,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
             : Form(
                 key: form,
                 child: ListView(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
                   children: [
                     const Text(
                       'Ruang redaksi',
@@ -925,11 +918,26 @@ class _ArticleEditorState extends State<ArticleEditor> {
                           ? 'Minimal 20 karakter'
                           : null,
                     ),
-                    const SizedBox(height: 16),
-                    Row(
+                  ],
+                ),
+              ),
+        bottomNavigationBar: ready
+            ? Container(
+                decoration: const BoxDecoration(
+                  color: paper,
+                  border: Border(top: BorderSide(color: Color(0x1F702B40))),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                    child: Row(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                            ),
                             onPressed: (busy || uploading)
                                 ? null
                                 : () => preview(rows),
@@ -947,9 +955,10 @@ class _ArticleEditorState extends State<ArticleEditor> {
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              )
+            : null,
       );
     },
   );
@@ -969,9 +978,9 @@ class _ArticlePreviewPage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           margin: const EdgeInsets.only(bottom: 18),
           decoration: BoxDecoration(
-            color: const Color(0x1A2563EB),
+            color: cherrySoft,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0x332563EB)),
+            border: Border.all(color: const Color(0x66A64C61)),
           ),
           child: const Row(
             children: [
@@ -993,26 +1002,36 @@ class _ArticlePreviewPage extends StatelessWidget {
         ArticleBody(article),
       ],
     ),
-    bottomNavigationBar: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Kembali edit'),
+    bottomNavigationBar: Container(
+      decoration: const BoxDecoration(
+        color: paper,
+        border: Border(top: BorderSide(color: Color(0x1F702B40))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Kembali edit'),
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: () => Navigator.pop(context, true),
-                icon: const Icon(Icons.publish),
-                label: const Text('Terbitkan'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.pop(context, true),
+                  icon: const Icon(Icons.publish),
+                  label: const Text('Terbitkan'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

@@ -91,10 +91,17 @@ class _AuthPageState extends State<AuthPage> {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(28),
                       gradient: const LinearGradient(
-                        colors: [ink, blue],
+                        colors: [ink, cherryPrimary, blue],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x33702B40),
+                          blurRadius: 20,
+                          offset: Offset(0, 10),
+                        ),
+                      ],
                     ),
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -117,7 +124,7 @@ class _AuthPageState extends State<AuthPage> {
                         SizedBox(height: 7),
                         Text(
                           'Baca lebih luas. Ceritakan lebih banyak.',
-                          style: TextStyle(color: Colors.white70, fontSize: 15),
+                          style: TextStyle(color: cherrySoft, fontSize: 15),
                         ),
                       ],
                     ),
@@ -136,6 +143,7 @@ class _AuthPageState extends State<AuthPage> {
                     register
                         ? 'Mulai perjalanan Anda sebagai pembaca aktif.'
                         : 'Masuk untuk menemukan berita dan berinteraksi dengan berita.',
+                    style: const TextStyle(color: Colors.black54),
                   ),
                   const SizedBox(height: 22),
                   if (register) ...[
@@ -214,7 +222,10 @@ class _AuthPageState extends State<AuthPage> {
                     child: busy
                         ? const SizedBox.square(
                             dimension: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : Text(register ? 'Daftar sekarang' : 'Masuk'),
                   ),
@@ -307,12 +318,16 @@ class _ProfilePageState extends State<ProfilePage> {
     padding: const EdgeInsets.all(24),
     children: [
       Card(
+        color: Colors.white,
+        elevation: 0.5,
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
             children: [
               const CircleAvatar(
                 radius: 38,
+                backgroundColor: cherrySoft,
+                foregroundColor: cherryPrimary,
                 child: Icon(Icons.person, size: 38),
               ),
               const SizedBox(height: 16),
@@ -321,11 +336,27 @@ class _ProfilePageState extends State<ProfilePage> {
                 style: const TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
+                  color: ink,
                 ),
               ),
-              Text(str(api.user?['email'])),
+              Text(
+                str(api.user?['email']),
+                style: const TextStyle(color: Colors.black54),
+              ),
               const SizedBox(height: 10),
-              Chip(label: Text(api.role.toUpperCase())),
+              Chip(
+                backgroundColor: cherrySoft,
+                side: BorderSide.none,
+                label: Text(
+                  api.role.toUpperCase(),
+                  style: const TextStyle(
+                    color: blue,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -333,11 +364,22 @@ class _ProfilePageState extends State<ProfilePage> {
       const SizedBox(height: 16),
       OutlinedButton.icon(
         onPressed: busy ? null : edit,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: cherryPrimary,
+          side: const BorderSide(color: cherryPrimary),
+          minimumSize: const Size(0, 48),
+        ),
         icon: const Icon(Icons.edit),
         label: const Text('Edit nama'),
       ),
+      const SizedBox(height: 10),
       FilledButton.tonalIcon(
         onPressed: busy ? null : logout,
+        style: FilledButton.styleFrom(
+          backgroundColor: cherrySoft,
+          foregroundColor: cherryPrimary,
+          minimumSize: const Size(0, 48),
+        ),
         icon: const Icon(Icons.logout),
         label: const Text('Keluar'),
       ),

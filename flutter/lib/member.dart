@@ -78,6 +78,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
+        backgroundColor: ink,
         content: Text(msg),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
@@ -109,17 +110,25 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                 child: Container(
                   padding: const EdgeInsets.all(14),
                   decoration: const BoxDecoration(
-                    color: Color(0x1A2563EB),
+                    color: cherrySoft,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.lock_open_rounded, color: blue, size: 30),
+                  child: const Icon(
+                    Icons.lock_open_rounded,
+                    color: blue,
+                    size: 30,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
               Text(
                 'Masuk untuk $actionText',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: ink),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
               ),
               const SizedBox(height: 6),
               const Text(
@@ -212,10 +221,16 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
       busy = true;
       article!['bookmarked'] = nextSaved;
     });
-    _toast(nextSaved ? 'Berita disimpan ke koleksi' : 'Dihapus dari berita tersimpan');
+    _toast(
+      nextSaved ? 'Berita disimpan ke koleksi' : 'Dihapus dari berita tersimpan',
+    );
 
     try {
-      await api.request(nextSaved ? 'PUT' : 'DELETE', 'bookmarks', id: widget.id);
+      await api.request(
+        nextSaved ? 'PUT' : 'DELETE',
+        'bookmarks',
+        id: widget.id,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => article!['bookmarked'] = prevSaved);
@@ -382,13 +397,13 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final isLiking = _likingComments.contains(commentId);
 
     return Card(
-      color: isReply ? const Color(0xFFF8FAFC) : Colors.white,
+      color: isReply ? paper : Colors.white,
       elevation: isReply ? 0 : 0.5,
       margin: EdgeInsets.only(top: isReply ? 6 : 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: isReply
-            ? const BorderSide(color: Color(0x14000000))
+            ? const BorderSide(color: Color(0x26702B40))
             : BorderSide.none,
       ),
       child: Padding(
@@ -403,6 +418,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
           children: [
             CircleAvatar(
               radius: isReply ? 14 : 18,
+              backgroundColor: cherrySoft,
+              foregroundColor: cherryPrimary,
               child: Icon(
                 Icons.person_outline,
                 size: isReply ? 16 : 20,
@@ -423,6 +440,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: isReply ? 13.5 : 14.5,
+                            color: ink,
                           ),
                         ),
                       ),
@@ -594,10 +612,12 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                   showCheckmark: false,
                   selected: isLiked,
                   backgroundColor: Colors.white,
-                  selectedColor: const Color(0x1F2563EB),
+                  selectedColor: cherrySoft,
                   side: BorderSide(color: isLiked ? blue : Colors.black12),
                   avatar: Icon(
-                    isLiked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined,
+                    isLiked
+                        ? Icons.thumb_up_alt_rounded
+                        : Icons.thumb_up_alt_outlined,
                     size: 18,
                     color: isLiked ? blue : ink,
                   ),
@@ -617,7 +637,9 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                   selectedColor: const Color(0x1ADC2626),
                   side: BorderSide(color: isDisliked ? red : Colors.black12),
                   avatar: Icon(
-                    isDisliked ? Icons.thumb_down_alt_rounded : Icons.thumb_down_alt_outlined,
+                    isDisliked
+                        ? Icons.thumb_down_alt_rounded
+                        : Icons.thumb_down_alt_outlined,
                     size: 18,
                     color: isDisliked ? red : ink,
                   ),
@@ -625,7 +647,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                     '${a['dislikes']} Dislike',
                     style: TextStyle(
                       color: isDisliked ? red : ink,
-                      fontWeight: isDisliked ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight:
+                          isDisliked ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                   onSelected: (_) => _toggleReaction('dislike'),
@@ -637,7 +660,9 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                   selectedColor: const Color(0x1FD97706),
                   side: BorderSide(color: saved ? amber : Colors.black12),
                   avatar: Icon(
-                    saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                    saved
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
                     size: 18,
                     color: saved ? amber : ink,
                   ),
@@ -650,30 +675,17 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                   ),
                   onSelected: (_) => _toggleBookmark(),
                 ),
-                ActionChip(
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.black12),
-                  avatar: const Icon(
-                    Icons.share_outlined,
-                    size: 18,
-                    color: ink,
-                  ),
-                  label: const Text(
-                    'Bagikan',
-                    style: TextStyle(
-                      color: ink,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  onPressed: () => showShareSheet(context, a),
-                ),
               ],
             ),
             const SizedBox(height: 14),
             const Divider(),
             Text(
               'Diskusi (${comments.length})',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
             ),
             const SizedBox(height: 12),
             if (api.member)
@@ -690,13 +702,17 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0x142563EB),
+                          color: cherrySoft,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0x332563EB)),
+                          border: Border.all(color: const Color(0x4DA64C61)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.reply_rounded, size: 17, color: blue),
+                            const Icon(
+                              Icons.reply_rounded,
+                              size: 17,
+                              color: blue,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Column(
@@ -781,7 +797,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                       decoration: const BoxDecoration(
                         border: Border(
                           left: BorderSide(
-                            color: Color(0x332563EB),
+                            color: Color(0x4DA64C61),
                             width: 2,
                           ),
                         ),

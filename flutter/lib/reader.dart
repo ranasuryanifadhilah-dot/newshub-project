@@ -21,6 +21,13 @@ class ReaderPage extends StatefulWidget {
 }
 
 class _ReaderPageState extends State<ReaderPage> {
+  static const _sortLabels = {
+    'latest': 'Terbaru',
+    'likes': 'Like terbanyak',
+    'comments': 'Komentar terbanyak',
+    'oldest': 'Terlama',
+  };
+
   late Future<List<List<Json>>> future;
   final searchCtrl = TextEditingController();
   String search = '', category = 'Semua', sortBy = 'latest';
@@ -81,14 +88,25 @@ class _ReaderPageState extends State<ReaderPage> {
                 (query.isEmpty ||
                     '${a['title']} ${a['content']}'.toLowerCase().contains(
                       query,
-                    )),
+                    )) &&
+                (sortBy != 'likes' || number(a['likes']) > 0) &&
+                (sortBy != 'comments' || number(a['comment_count']) > 0),
           )
           .toList();
 
       rows.sort((a, b) {
         if (sortBy == 'likes') {
-          final byLikes = number(b['likes']).compareTo(number(a['likes']));
-          if (byLikes != 0) return byLikes;
+          final cmp = number(b['likes']).compareTo(number(a['likes']));
+          if (cmp != 0) return cmp;
+        } else if (sortBy == 'comments') {
+          final cmp = number(b['comment_count']).compareTo(
+            number(a['comment_count']),
+          );
+          if (cmp != 0) return cmp;
+        } else if (sortBy == 'oldest') {
+          final byDate = str(a['created_at']).compareTo(str(b['created_at']));
+          if (byDate != 0) return byDate;
+          return number(a['id']).compareTo(number(b['id']));
         }
         final byDate = str(b['created_at']).compareTo(str(a['created_at']));
         if (byDate != 0) return byDate;
@@ -170,29 +188,86 @@ class _ReaderPageState extends State<ReaderPage> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const Icon(Icons.sort_rounded, size: 17, color: Colors.black54),
-                const SizedBox(width: 6),
-                const Text(
-                  'Urutkan:',
-                  style: TextStyle(
+                PopupMenuButton<String>(
+                  initialValue: sortBy,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  onSelected: (v) => setState(() => sortBy = v),
+                  itemBuilder: (_) => _sortLabels.entries
+                      .map(
+                        (e) => PopupMenuItem<String>(
+                          value: e.key,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.check_rounded,
+                                size: 17,
+                                color: sortBy == e.key
+                                    ? cherryPrimary
+                                    : Colors.transparent,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                e.value,
+                                style: TextStyle(
+                                  color: sortBy == e.key ? cherryPrimary : ink,
+                                  fontWeight: sortBy == e.key
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cherrySoft,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0x33702B40)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.sort_rounded,
+                          size: 16,
+                          color: cherryPrimary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _sortLabels[sortBy] ?? 'Terbaru',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: cherryPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: cherryPrimary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${rows.length} berita',
+                  style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: Colors.black54,
                   ),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Terbaru'),
-                  selected: sortBy == 'latest',
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => sortBy = 'latest'),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Like terbanyak'),
-                  selected: sortBy == 'likes',
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => sortBy = 'likes'),
                 ),
               ],
             ),
@@ -234,10 +309,35 @@ class _ReaderPageState extends State<ReaderPage> {
       return _EmptyBox(
         icon: Icons.bookmark_border_rounded,
         title: 'Belum ada berita tersimpan',
-        subtitle: 'Simpan berita yang ingin Anda baca lagi nanti lewat ikon bookmark.',
+        subtitle:
+            'Simpan berita yang ingin Anda baca lagi nanti lewat ikon bookmark.',
         actionLabel: widget.onExplore != null ? 'Jelajahi berita' : null,
         actionIcon: Icons.explore_outlined,
         onAction: widget.onExplore,
+      );
+    }
+
+    if (sortBy == 'likes') {
+      return _EmptyBox(
+        icon: Icons.thumb_up_alt_outlined,
+        title: 'Belum ada berita dengan like',
+        subtitle:
+            'Berita akan muncul di sini setelah ada yang memberikan like.',
+        actionLabel: 'Tampilkan terbaru',
+        actionIcon: Icons.refresh_rounded,
+        onAction: resetFilters,
+      );
+    }
+
+    if (sortBy == 'comments') {
+      return _EmptyBox(
+        icon: Icons.chat_bubble_outline_rounded,
+        title: 'Belum ada berita dengan komentar',
+        subtitle:
+            'Berita akan muncul di sini setelah ada yang memberikan komentar.',
+        actionLabel: 'Tampilkan terbaru',
+        actionIcon: Icons.refresh_rounded,
+        onAction: resetFilters,
       );
     }
 
@@ -294,7 +394,7 @@ class _EmptyBox extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: const BoxDecoration(
-            color: Color(0x1A2563EB),
+            color: cherrySoft,
             shape: BoxShape.circle,
           ),
           child: Icon(icon, size: 38, color: blue),
@@ -423,6 +523,7 @@ class _BasicDetailState extends State<BasicDetail> {
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 20,
+                        color: ink,
                       ),
                     ),
                     if (comments.isEmpty)
@@ -452,6 +553,8 @@ class _BasicDetailState extends State<BasicDetail> {
                             ),
                             subtitle: Text(str(m['comment'])),
                             leading: const CircleAvatar(
+                              backgroundColor: cherrySoft,
+                              foregroundColor: cherryPrimary,
                               child: Icon(Icons.person),
                             ),
                           ),
@@ -462,7 +565,7 @@ class _BasicDetailState extends State<BasicDetail> {
                               decoration: const BoxDecoration(
                                 border: Border(
                                   left: BorderSide(
-                                    color: Color(0x332563EB),
+                                    color: Color(0x4DA64C61),
                                     width: 2,
                                   ),
                                 ),
@@ -475,6 +578,8 @@ class _BasicDetailState extends State<BasicDetail> {
                                         contentPadding: EdgeInsets.zero,
                                         leading: const CircleAvatar(
                                           radius: 14,
+                                          backgroundColor: cherrySoft,
+                                          foregroundColor: cherryPrimary,
                                           child: Icon(Icons.person, size: 16),
                                         ),
                                         title: Row(
@@ -519,7 +624,7 @@ class ArticleBody extends StatelessWidget {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: const Color(0x1A2563EB),
+          color: cherrySoft,
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
@@ -544,7 +649,7 @@ class ArticleBody extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       Text(
-        '${a['author']} • ${formatTime(str(a['created_at']))}',
+        '${a['author']} • ${formatDateTime(str(a['created_at']))}',
         style: const TextStyle(color: Colors.black54, fontSize: 13),
       ),
       const SizedBox(height: 18),
