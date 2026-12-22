@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
+import 'read_tracker.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
@@ -654,6 +655,7 @@ class NewsCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
+            ReadCheckIcon(newsId: article['id']),
             Icon(Icons.thumb_up_alt_outlined, size: 13, color: muted),
             const SizedBox(width: 3),
             Text(

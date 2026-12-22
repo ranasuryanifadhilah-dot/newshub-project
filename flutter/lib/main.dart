@@ -9,10 +9,12 @@ import 'reader.dart';
 import 'auth.dart';
 import 'admin.dart';
 import 'member.dart';
+import 'read_tracker.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadThemeMode();
+  await ReadTracker.init();
   runApp(const NewsHub());
 }
 
@@ -106,6 +108,7 @@ class _HubState extends State<Hub> {
   }
 
   Future<void> openArticle(BuildContext c, int id) async {
+    ReadTracker.markAsRead(id);
     await Navigator.push(
       c,
       MaterialPageRoute(builder: (_) => InteractiveDetail(id, login: login)),

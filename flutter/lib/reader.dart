@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-
 import 'api.dart';
 import 'ui.dart';
+import 'read_tracker.dart';
 
 typedef OpenArticle = Future<void> Function(BuildContext context, int id);
 
@@ -420,6 +420,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Future<void> open(Json a) async {
+    ReadTracker.markAsRead(number(a['id']));
     await widget.openArticle(context, number(a['id']));
     if (mounted) await refresh();
   }
@@ -520,6 +521,7 @@ class _BasicDetailState extends State<BasicDetail> {
   @override
   void initState() {
     super.initState();
+    ReadTracker.markAsRead(widget.id);
     reload();
   }
 
@@ -572,6 +574,13 @@ class _BasicDetailState extends State<BasicDetail> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(20),
                   children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: ReadBadge(newsId: widget.id),
+                      ),
+                    ),
                     ArticleBody(a),
                     const Divider(),
                     Text(

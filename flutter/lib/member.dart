@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'reader.dart';
+import 'read_tracker.dart';
 
 class InteractiveDetail extends StatefulWidget {
   final int id;
@@ -25,6 +26,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
   @override
   void initState() {
     super.initState();
+    ReadTracker.markAsRead(widget.id);
     load();
   }
 
@@ -685,6 +687,13 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(20),
           children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: ReadBadge(newsId: widget.id),
+              ),
+            ),
             ArticleBody(a),
             Wrap(
               spacing: 8,
