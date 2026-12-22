@@ -160,17 +160,17 @@ class _ReaderPageState extends State<ReaderPage> {
                   : widget.explore
                   ? 'Eksplorasi berita'
                   : 'Wawasan hari ini',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w900,
-                color: ink,
+                color: titleColor(context),
               ),
             ),
             Text(
               widget.saved
                   ? 'Baca kembali berita pilihan Anda.'
                   : 'Temukan perspektif baru setiap hari.',
-              style: const TextStyle(color: Colors.black54),
+              style: TextStyle(color: mutedColor(context)),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -244,14 +244,16 @@ class _ReaderPageState extends State<ReaderPage> {
                                 Icons.check_rounded,
                                 size: 17,
                                 color: sortBy == e.key
-                                    ? cherryPrimary
+                                    ? primaryActionColor(context)
                                     : Colors.transparent,
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 e.value,
                                 style: TextStyle(
-                                  color: sortBy == e.key ? cherryPrimary : ink,
+                                  color: sortBy == e.key
+                                      ? primaryActionColor(context)
+                                      : titleColor(context),
                                   fontWeight: sortBy == e.key
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -268,32 +270,32 @@ class _ReaderPageState extends State<ReaderPage> {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: cherrySoft,
+                      color: softColor(context),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0x33702B40)),
+                      border: Border.all(color: borderColor(context)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.sort_rounded,
                           size: 16,
-                          color: cherryPrimary,
+                          color: primaryActionColor(context),
                         ),
                         const SizedBox(width: 6),
                         Text(
                           _sortLabels[sortBy] ?? 'Terbaru',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
-                            color: cherryPrimary,
+                            color: primaryActionColor(context),
                           ),
                         ),
                         const SizedBox(width: 2),
-                        const Icon(
+                        Icon(
                           Icons.keyboard_arrow_down_rounded,
                           size: 18,
-                          color: cherryPrimary,
+                          color: primaryActionColor(context),
                         ),
                       ],
                     ),
@@ -302,10 +304,10 @@ class _ReaderPageState extends State<ReaderPage> {
                 const Spacer(),
                 Text(
                   '${rows.length} berita',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: Colors.black54,
+                    color: mutedColor(context),
                   ),
                 ),
               ],
@@ -313,12 +315,12 @@ class _ReaderPageState extends State<ReaderPage> {
             const SizedBox(height: 14),
             if (rows.isEmpty) _buildEmptyState(all.isEmpty, isFiltered, chosen),
             if (showTopStory) ...[
-              const Text(
+              Text(
                 'TOP STORY',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   letterSpacing: 2,
-                  color: blue,
+                  color: accentColor(context),
                 ),
               ),
               const SizedBox(height: 6),
@@ -328,12 +330,12 @@ class _ReaderPageState extends State<ReaderPage> {
                 featured: true,
               ),
               const SizedBox(height: 14),
-              const Text(
+              Text(
                 'Berita lainnya',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  color: ink,
+                  color: titleColor(context),
                 ),
               ),
               const SizedBox(height: 8),
@@ -447,27 +449,27 @@ class _EmptyBox extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.all(18),
-          decoration: const BoxDecoration(
-            color: cherrySoft,
+          decoration: BoxDecoration(
+            color: softColor(context),
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, size: 38, color: blue),
+          child: Icon(icon, size: 38, color: accentColor(context)),
         ),
         const SizedBox(height: 16),
         Text(
           title,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w800,
-            color: ink,
+            color: titleColor(context),
           ),
         ),
         const SizedBox(height: 6),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.black54, height: 1.4),
+          style: TextStyle(color: mutedColor(context), height: 1.4),
         ),
         if (actionLabel != null && onAction != null) ...[
           const SizedBox(height: 18),
@@ -574,10 +576,10 @@ class _BasicDetailState extends State<BasicDetail> {
                     const Divider(),
                     Text(
                       'Komentar (${comments.length})',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 20,
-                        color: ink,
+                        color: titleColor(context),
                       ),
                     ),
                     if (comments.isEmpty)
@@ -598,28 +600,28 @@ class _BasicDetailState extends State<BasicDetail> {
                                 Expanded(child: Text(str(m['name']))),
                                 Text(
                                   formatTime(str(m['created_at'])),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.black45,
+                                    color: subtleColor(context),
                                   ),
                                 ),
                               ],
                             ),
                             subtitle: Text(str(m['comment'])),
-                            leading: const CircleAvatar(
-                              backgroundColor: cherrySoft,
-                              foregroundColor: cherryPrimary,
-                              child: Icon(Icons.person),
+                            leading: CircleAvatar(
+                              backgroundColor: softColor(context),
+                              foregroundColor: primaryActionColor(context),
+                              child: const Icon(Icons.person),
                             ),
                           ),
                           if (thread.isNotEmpty)
                             Container(
                               margin: const EdgeInsets.only(left: 20, bottom: 6),
                               padding: const EdgeInsets.only(left: 10),
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 border: Border(
                                   left: BorderSide(
-                                    color: Color(0x4DA64C61),
+                                    color: borderColor(context),
                                     width: 2,
                                   ),
                                 ),
@@ -630,11 +632,16 @@ class _BasicDetailState extends State<BasicDetail> {
                                       (r) => ListTile(
                                         dense: true,
                                         contentPadding: EdgeInsets.zero,
-                                        leading: const CircleAvatar(
+                                        leading: CircleAvatar(
                                           radius: 14,
-                                          backgroundColor: cherrySoft,
-                                          foregroundColor: cherryPrimary,
-                                          child: Icon(Icons.person, size: 16),
+                                          backgroundColor: softColor(context),
+                                          foregroundColor: primaryActionColor(
+                                            context,
+                                          ),
+                                          child: const Icon(
+                                            Icons.person,
+                                            size: 16,
+                                          ),
                                         ),
                                         title: Row(
                                           children: [
@@ -643,9 +650,9 @@ class _BasicDetailState extends State<BasicDetail> {
                                             ),
                                             Text(
                                               formatTime(str(r['created_at'])),
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 11,
-                                                color: Colors.black45,
+                                                color: subtleColor(context),
                                               ),
                                             ),
                                           ],
@@ -678,13 +685,13 @@ class ArticleBody extends StatelessWidget {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: cherrySoft,
+          color: softColor(context),
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
           str(a['category']).toUpperCase(),
-          style: const TextStyle(
-            color: blue,
+          style: TextStyle(
+            color: accentColor(context),
             fontSize: 11,
             fontWeight: FontWeight.w800,
             letterSpacing: 1.2,
@@ -694,17 +701,17 @@ class ArticleBody extends StatelessWidget {
       const SizedBox(height: 12),
       Text(
         str(a['title']),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 28,
           fontWeight: FontWeight.w900,
-          color: ink,
+          color: titleColor(context),
           height: 1.18,
         ),
       ),
       const SizedBox(height: 12),
       Text(
         '${a['author']} • ${formatDateTime(str(a['created_at']))}',
-        style: const TextStyle(color: Colors.black54, fontSize: 13),
+        style: TextStyle(color: mutedColor(context), fontSize: 13),
       ),
       const SizedBox(height: 18),
       NewsCarousel(articleImages(a), height: 220),

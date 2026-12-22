@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'api.dart';
@@ -38,7 +39,7 @@ class _DashboardState extends State<Dashboard> {
         return const Center(child: CircularProgressIndicator());
       }
       if (s.hasError) return LoadError(s.error!, () => setState(reload));
-      final data = s.data!['data'] as Map;
+      final data = Map<String, dynamic>.from(s.data!['data'] as Map);
       const keys = ['articles', 'categories', 'members', 'comments', 'reactions'];
       const labels = ['Berita', 'Kategori', 'Member', 'Komentar', 'Reaksi'];
       const icons = [
@@ -48,6 +49,48 @@ class _DashboardState extends State<Dashboard> {
         Icons.chat_bubble_outline,
         Icons.thumb_up_alt_outlined,
       ];
+      final barColors = [
+        cherryPrimary,
+        blue,
+        const Color(0xFF0D9488),
+        const Color(0xFFD97706),
+        const Color(0xFF6366F1),
+      ];
+      final metrics = List.generate(
+        keys.length,
+        (i) => _ChartItem(
+          label: labels[i],
+          value: number(data[keys[i]]),
+          color: barColors[i],
+        ),
+      );
+
+      final rawCats = (data['by_category'] as List?) ?? const [];
+      final catPalette = [
+        cherryPrimary,
+        blue,
+        cherryHighlight,
+        const Color(0xFF0D9488),
+        const Color(0xFFD97706),
+        const Color(0xFF6366F1),
+        const Color(0xFFEC4899),
+      ];
+      final catItems = <_ChartItem>[];
+      for (var i = 0; i < rawCats.length; i++) {
+        final row = Map<String, dynamic>.from(rawCats[i] as Map);
+        catItems.add(
+          _ChartItem(
+            label: str(row['name']),
+            value: number(row['total']),
+            color: catPalette[i % catPalette.length],
+          ),
+        );
+      }
+
+      final topArticles = ((data['top_articles'] as List?) ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
       return RefreshIndicator(
         onRefresh: refresh,
         child: ListView(
@@ -57,8 +100,11 @@ class _DashboardState extends State<Dashboard> {
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: ink,
+                color: isDark(context) ? darkSoft : ink,
                 borderRadius: BorderRadius.circular(24),
+                border: isDark(context)
+                    ? Border.all(color: darkBorder)
+                    : null,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,10 +132,14 @@ class _DashboardState extends State<Dashboard> {
             const SizedBox(height: 20),
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Ringkasan portal',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: titleColor(context),
+                    ),
                   ),
                 ),
                 IconButton(
@@ -99,34 +149,58 @@ class _DashboardState extends State<Dashboard> {
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            _PortalBarChartCard(items: metrics),
+            const SizedBox(height: 10),
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.2,
+              childAspectRatio: 1.25,
               children: List.generate(
                 keys.length,
                 (i) => Card(
-                  color: Colors.white,
+                  color: cardColor(context),
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(icons[i], color: blue),
+                        Icon(icons[i], color: barColors[i]),
                         Text(
                           '${data[keys[i]]}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w900,
+                            color: titleColor(context),
                           ),
                         ),
-                        Text(labels[i]),
+                        Text(
+                          labels[i],
+                          style: TextStyle(color: mutedColor(context)),
+                        ),
                       ],
                     ),
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _CategoryDonutCard(
+              items: catItems,
+              totalArticles: number(data['articles']),
+            ),
+            const SizedBox(height: 12),
+            _EngagementCard(
+              likes: number(data['likes']),
+              dislikes: number(data['dislikes']),
+              comments: number(data['comments']),
+              bookmarks: number(data['bookmarks']),
+              topArticles: topArticles,
+              onOpenArticle: (id) => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => BasicDetail(id)),
               ),
             ),
           ],
@@ -134,6 +208,590 @@ class _DashboardState extends State<Dashboard> {
       );
     },
   );
+}
+
+class _ChartItem {
+  final String label;
+  final int value;
+  final Color color;
+  const _ChartItem({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+}
+
+class _PortalBarChartCard extends StatelessWidget {
+  final List<_ChartItem> items;
+  const _PortalBarChartCard({required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    final maxVal = items.fold<int>(
+      1,
+      (prev, e) => e.value > prev ? e.value : prev,
+    );
+    final muted = mutedColor(context);
+    final titleInk = titleColor(context);
+
+    return Card(
+      color: cardColor(context),
+      elevation: 0.5,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.bar_chart_rounded,
+                  size: 20,
+                  color: accentColor(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Grafik Ringkasan Portal',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: titleInk,
+                    ),
+                  ),
+                ),
+                Text(
+                  'Total entitas',
+                  style: TextStyle(fontSize: 11.5, color: muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 650),
+              curve: Curves.easeOutCubic,
+              builder: (context, t, _) => SizedBox(
+                height: 168,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _BarGridPainter(
+                                gridColor: borderColor(context),
+                              ),
+                            ),
+                          ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: items.map((item) {
+                              final ratio = (item.value / maxVal) * t;
+                              return Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        '${item.value}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: titleInk,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Flexible(
+                                        child: LayoutBuilder(
+                                          builder: (_, box) {
+                                            final maxH = box.maxHeight;
+                                            final barH = item.value == 0
+                                                ? 4.0
+                                                : math.max(8.0, maxH * ratio);
+                                            return Align(
+                                              alignment: Alignment.bottomCenter,
+                                              child: Container(
+                                                width: 28,
+                                                height: barH,
+                                                decoration: BoxDecoration(
+                                                  color: item.value == 0
+                                                      ? item.color.withValues(
+                                                          alpha: 0.25,
+                                                        )
+                                                      : item.color,
+                                                  borderRadius:
+                                                      const BorderRadius.vertical(
+                                                        top: Radius.circular(8),
+                                                      ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: items
+                          .map(
+                            (item) => Expanded(
+                              child: Text(
+                                item.label,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: muted,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BarGridPainter extends CustomPainter {
+  final Color gridColor;
+  const _BarGridPainter({required this.gridColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+    const steps = 4;
+    for (var i = 0; i <= steps; i++) {
+      final y = (size.height / steps) * i;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BarGridPainter oldDelegate) =>
+      oldDelegate.gridColor != gridColor;
+}
+
+class _CategoryDonutCard extends StatelessWidget {
+  final List<_ChartItem> items;
+  final int totalArticles;
+  const _CategoryDonutCard({required this.items, required this.totalArticles});
+
+  @override
+  Widget build(BuildContext context) {
+    final titleInk = titleColor(context);
+    final muted = mutedColor(context);
+    final sum = items.fold<int>(0, (p, e) => p + e.value);
+
+    return Card(
+      color: cardColor(context),
+      elevation: 0.5,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.pie_chart_rounded,
+                  size: 20,
+                  color: accentColor(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Distribusi Berita per Kategori',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: titleInk,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (items.isEmpty || sum == 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Belum ada artikel pada kategori mana pun.',
+                  style: TextStyle(color: muted),
+                ),
+              )
+            else
+              Row(
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: const Duration(milliseconds: 700),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, t, _) => SizedBox(
+                      width: 118,
+                      height: 118,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CustomPaint(
+                            size: const Size.square(118),
+                            painter: _DonutPainter(
+                              items: items,
+                              total: sum,
+                              progress: t,
+                              trackColor: softColor(context),
+                            ),
+                          ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '$totalArticles',
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: titleInk,
+                                ),
+                              ),
+                              Text(
+                                'Berita',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: muted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: items.map((item) {
+                        final pct = ((item.value / sum) * 100).round();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: item.color,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: titleInk,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${item.value} ($pct%)',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DonutPainter extends CustomPainter {
+  final List<_ChartItem> items;
+  final int total;
+  final double progress;
+  final Color trackColor;
+  const _DonutPainter({
+    required this.items,
+    required this.total,
+    required this.progress,
+    required this.trackColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    const stroke = 18.0;
+    final radius = (math.min(size.width, size.height) - stroke) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    if (total <= 0) return;
+    var startAngle = -math.pi / 2;
+    final totalSweep = math.pi * 2 * progress;
+    var drawn = 0.0;
+
+    for (final item in items) {
+      if (item.value <= 0) continue;
+      final fullSlice = (item.value / total) * math.pi * 2;
+      final remaining = totalSweep - drawn;
+      if (remaining <= 0) break;
+      final sweep = math.min(fullSlice, remaining);
+      final paint = Paint()
+        ..color = item.color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.butt;
+      canvas.drawArc(rect, startAngle, sweep, false, paint);
+      startAngle += sweep;
+      drawn += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DonutPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.total != total ||
+      oldDelegate.trackColor != trackColor;
+}
+
+class _EngagementCard extends StatelessWidget {
+  final int likes, dislikes, comments, bookmarks;
+  final List<Json> topArticles;
+  final ValueChanged<int> onOpenArticle;
+
+  const _EngagementCard({
+    required this.likes,
+    required this.dislikes,
+    required this.comments,
+    required this.bookmarks,
+    required this.topArticles,
+    required this.onOpenArticle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final titleInk = titleColor(context);
+    final muted = mutedColor(context);
+    final segments = [
+      _ChartItem(label: 'Like', value: likes, color: const Color(0xFF2563EB)),
+      _ChartItem(
+        label: 'Dislike',
+        value: dislikes,
+        color: const Color(0xFFDC2626),
+      ),
+      _ChartItem(
+        label: 'Komentar',
+        value: comments,
+        color: const Color(0xFF0D9488),
+      ),
+      _ChartItem(
+        label: 'Tersimpan',
+        value: bookmarks,
+        color: const Color(0xFFD97706),
+      ),
+    ];
+    final total = segments.fold<int>(0, (p, e) => p + e.value);
+    final maxScore = topArticles.fold<int>(1, (p, a) {
+      final score = number(a['likes']) + number(a['comments']);
+      return score > p ? score : p;
+    });
+
+    return Card(
+      color: cardColor(context),
+      elevation: 0.5,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.insights_rounded,
+                  size: 20,
+                  color: accentColor(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Interaksi Komunitas & Berita Populer',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: titleInk,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: SizedBox(
+                height: 12,
+                child: total == 0
+                    ? ColoredBox(color: softColor(context))
+                    : Row(
+                        children: segments
+                            .where((s) => s.value > 0)
+                            .map(
+                              (s) => Expanded(
+                                flex: s.value,
+                                child: ColoredBox(
+                                  color: s.color,
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              children: segments
+                  .map(
+                    (s) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: s.color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          '${s.label}: ${s.value}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                  .toList(),
+            ),
+            if (topArticles.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              Text(
+                'Top Interaksi Berita',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: titleInk,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...topArticles.map((a) {
+                final aLikes = number(a['likes']);
+                final aComments = number(a['comments']);
+                final score = aLikes + aComments;
+                final ratio = score / maxScore;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => onOpenArticle(number(a['id'])),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                str(a['title']),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: titleInk,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '$aLikes like • $aComments kom',
+                              style: TextStyle(fontSize: 11, color: muted),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: score == 0 ? 0.04 : ratio,
+                            minHeight: 7,
+                            backgroundColor: softColor(context),
+                            valueColor: AlwaysStoppedAnimation(
+                              accentColor(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class ManagePage extends StatefulWidget {
@@ -294,10 +952,10 @@ class _ManagePageState extends State<ManagePage> {
                   Expanded(
                     child: Text(
                       'Kelola $label',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 25,
                         fontWeight: FontWeight.w800,
-                        color: ink,
+                        color: titleColor(context),
                       ),
                     ),
                   ),
@@ -375,16 +1033,16 @@ class _ManagePageState extends State<ManagePage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.search_off_rounded,
                           size: 42,
-                          color: Colors.black45,
+                          color: subtleColor(context),
                         ),
                         const SizedBox(height: 10),
                         Text(
                           '$label tidak ditemukan untuk "${search.trim()}"',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.black54),
+                          style: TextStyle(color: mutedColor(context)),
                         ),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
@@ -434,7 +1092,7 @@ class _ManagePageState extends State<ManagePage> {
                         : '';
 
                     return Card(
-                      color: Colors.white,
+                      color: cardColor(context),
                       elevation: 0.5,
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
@@ -454,7 +1112,7 @@ class _ManagePageState extends State<ManagePage> {
                               : moderation
                               ? Icons.chat_outlined
                               : Icons.person_outline,
-                          color: blue,
+                          color: accentColor(context),
                         ),
                         title: Text(
                           str(news ? row['title'] : row['name']),
@@ -811,21 +1469,21 @@ class _ArticleEditorState extends State<ArticleEditor> {
                     const SizedBox(height: 16),
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Slide gambar',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: ink,
+                              color: titleColor(context),
                             ),
                           ),
                         ),
                         Text(
                           '${_slides.length}/$_maxSlides',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
-                            color: Colors.black54,
+                            color: mutedColor(context),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -878,7 +1536,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
                             : url;
                         return Card(
                           key: ValueKey('slide-$i-$url'),
-                          color: Colors.white,
+                          color: cardColor(context),
                           elevation: 0.5,
                           margin: const EdgeInsets.only(bottom: 8),
                           child: Padding(
@@ -902,7 +1560,9 @@ class _ArticleEditorState extends State<ArticleEditor> {
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
-                                          color: i == 0 ? blue : ink,
+                                          color: i == 0
+                                              ? accentColor(context)
+                                              : titleColor(context),
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -910,9 +1570,9 @@ class _ArticleEditorState extends State<ArticleEditor> {
                                         label,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11.5,
-                                          color: Colors.black54,
+                                          color: mutedColor(context),
                                         ),
                                       ),
                                     ],
@@ -979,9 +1639,9 @@ class _ArticleEditorState extends State<ArticleEditor> {
               ),
         bottomNavigationBar: ready
             ? Container(
-                decoration: const BoxDecoration(
-                  color: paper,
-                  border: Border(top: BorderSide(color: Color(0x1F702B40))),
+                decoration: BoxDecoration(
+                  color: paperColor(context),
+                  border: Border(top: BorderSide(color: borderColor(context))),
                 ),
                 child: SafeArea(
                   top: false,
@@ -1034,19 +1694,23 @@ class _ArticlePreviewPage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           margin: const EdgeInsets.only(bottom: 18),
           decoration: BoxDecoration(
-            color: cherrySoft,
+            color: softColor(context),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0x66A64C61)),
+            border: Border.all(color: borderColor(context)),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(Icons.visibility_outlined, color: blue, size: 18),
-              SizedBox(width: 10),
+              Icon(
+                Icons.visibility_outlined,
+                color: accentColor(context),
+                size: 18,
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Mode Pratinjau — Berita ini belum diterbitkan.',
                   style: TextStyle(
-                    color: ink,
+                    color: titleColor(context),
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1059,9 +1723,9 @@ class _ArticlePreviewPage extends StatelessWidget {
       ],
     ),
     bottomNavigationBar: Container(
-      decoration: const BoxDecoration(
-        color: paper,
-        border: Border(top: BorderSide(color: Color(0x1F702B40))),
+      decoration: BoxDecoration(
+        color: paperColor(context),
+        border: Border(top: BorderSide(color: borderColor(context))),
       ),
       child: SafeArea(
         top: false,

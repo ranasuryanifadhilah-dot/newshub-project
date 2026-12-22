@@ -10,7 +10,11 @@ import 'auth.dart';
 import 'admin.dart';
 import 'member.dart';
 
-void main() => runApp(const NewsHub());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await loadThemeMode();
+  runApp(const NewsHub());
+}
 
 class NewsHub extends StatelessWidget {
   const NewsHub({super.key});
@@ -23,22 +27,27 @@ class NewsHub extends StatelessWidget {
         defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.linux;
 
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'NewsHub',
-      theme: newsTheme,
-      scrollBehavior: const MaterialScrollBehavior().copyWith(
-        dragDevices: {
-          PointerDeviceKind.touch,
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.trackpad,
-        },
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeModeNotifier,
+      builder: (_, mode, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'NewsHub',
+        theme: newsTheme,
+        darkTheme: newsDarkTheme,
+        themeMode: mode,
+        scrollBehavior: const MaterialScrollBehavior().copyWith(
+          dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+          },
+        ),
+        builder: isDesktop
+            ? (context, child) =>
+                  PhoneFrame(child: child ?? const SizedBox.shrink())
+            : null,
+        home: const Hub(),
       ),
-      builder: isDesktop
-          ? (context, child) =>
-                PhoneFrame(child: child ?? const SizedBox.shrink())
-          : null,
-      home: const Hub(),
     );
   }
 }
@@ -51,6 +60,7 @@ class Hub extends StatefulWidget {
 
 class _HubState extends State<Hub> {
   int tab = 0;
+  int unreadNotif = 0;
   bool booting = true;
 
   @override
@@ -59,13 +69,28 @@ class _HubState extends State<Hub> {
     _initSession();
   }
 
+  Future<void> _refreshUnread() async {
+    if (!api.member) {
+      if (mounted && unreadNotif != 0) setState(() => unreadNotif = 0);
+      return;
+    }
+    try {
+      final res = await api.notifications();
+      if (mounted) setState(() => unreadNotif = res.unreadCount);
+    } catch (_) {}
+  }
+
   Future<void> _initSession() async {
     await api.restoreSession();
+    if (api.member) {
+      await _refreshUnread();
+    }
     if (mounted) setState(() => booting = false);
   }
 
   void changed() {
     if (mounted) setState(() => tab = 0);
+    _refreshUnread();
   }
 
   Future<bool> login() async {
@@ -85,20 +110,40 @@ class _HubState extends State<Hub> {
       c,
       MaterialPageRoute(builder: (_) => InteractiveDetail(id, login: login)),
     );
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+      _refreshUnread();
+    }
+  }
+
+  Future<void> openNotifications() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NotificationsPage(openArticle: openArticle),
+      ),
+    );
+    if (mounted) {
+      setState(() {});
+      _refreshUnread();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     if (booting) {
-      return const Scaffold(
+      return Scaffold(
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.newspaper_rounded, size: 52, color: ink),
-              SizedBox(height: 16),
-              CircularProgressIndicator(),
+              Icon(
+                Icons.newspaper_rounded,
+                size: 52,
+                color: titleColor(context),
+              ),
+              const SizedBox(height: 16),
+              const CircularProgressIndicator(),
             ],
           ),
         ),
@@ -121,7 +166,16 @@ class _HubState extends State<Hub> {
         Icons.chat_bubble_outline,
         'Komentar',
       );
-      add(ProfilePage(changed: changed), Icons.person_outline, 'Profil');
+      add(
+        ProfilePage(
+          changed: changed,
+          profileUpdated: () {
+            if (mounted) setState(() {});
+          },
+        ),
+        Icons.person_outline,
+        'Profil',
+      );
     } else {
       add(ReaderPage(openArticle: openArticle), Icons.home_outlined, 'Beranda');
       add(
@@ -137,7 +191,16 @@ class _HubState extends State<Hub> {
         );
       }
       if (api.user != null) {
-        add(ProfilePage(changed: changed), Icons.person_outline, 'Profil');
+        add(
+          ProfilePage(
+            changed: changed,
+            profileUpdated: () {
+              if (mounted) setState(() {});
+            },
+          ),
+          Icons.person_outline,
+          'Profil',
+        );
       } else {
         add(
           Center(
@@ -154,6 +217,9 @@ class _HubState extends State<Hub> {
     }
 
     final selected = tab < pages.length ? tab : 0;
+    final dark = isDark(context);
+    final memberName = str(api.user?['name']).trim();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -165,6 +231,22 @@ class _HubState extends State<Hub> {
           ),
         ),
         actions: [
+          if (api.member)
+            IconButton(
+              tooltip: 'Notifikasi',
+              onPressed: openNotifications,
+              icon: Badge(
+                isLabelVisible: unreadNotif > 0,
+                backgroundColor: cherryPrimary,
+                textColor: Colors.white,
+                label: Text(unreadNotif > 99 ? '99+' : '$unreadNotif'),
+                child: Icon(
+                  unreadNotif > 0
+                      ? Icons.notifications_rounded
+                      : Icons.notifications_outlined,
+                ),
+              ),
+            ),
           if (api.admin)
             IconButton(
               tooltip: 'Kelola member',
@@ -179,19 +261,68 @@ class _HubState extends State<Hub> {
               ),
               icon: const Icon(Icons.people_outline),
             ),
+          IconButton(
+            tooltip: dark ? 'Mode Terang' : 'Mode Gelap',
+            onPressed: () => toggleThemeMode(),
+            icon: Icon(
+              dark ? Icons.light_mode_rounded : Icons.dark_mode_outlined,
+            ),
+          ),
           const Padding(
-            padding: EdgeInsets.only(right: 18),
+            padding: EdgeInsets.only(right: 14),
             child: Icon(Icons.newspaper_outlined),
           ),
         ],
       ),
-      body: KeyedSubtree(
-        key: ValueKey('${api.role}-$selected'),
-        child: pages[selected],
+      body: Column(
+        children: [
+          if (api.member && selected < 3 && memberName.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: softColor(context),
+                border: Border(
+                  bottom: BorderSide(color: borderColor(context)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.waving_hand_rounded,
+                    size: 18,
+                    color: primaryActionColor(context),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Selamat datang, $memberName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: titleColor(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: KeyedSubtree(
+              key: ValueKey('${api.role}-$selected'),
+              child: pages[selected],
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selected,
-        onDestinationSelected: (i) => setState(() => tab = i),
+        onDestinationSelected: (i) {
+          setState(() => tab = i);
+          if (api.member) _refreshUnread();
+        },
         destinations: destinations,
       ),
     );

@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// Palet Dark Plum & Dusty Rose (nama ink, blue, paper dipertahankan agar file lain aman)
+// Palet Dark Plum & Dusty Rose (Light & Dark Mode)
 const ink = Color(0xFF1D1015);
 const cherryDeep = Color(0xFF421B29);
 const cherryPrimary = Color(0xFF702B40);
@@ -13,10 +14,57 @@ const cherryHighlight = Color(0xFFD28B96);
 const cherrySoft = Color(0xFFF1DDE0);
 const paper = Color(0xFFFCF7F8);
 
+const darkPaper = Color(0xFF140B0E);
+const darkSurface = Color(0xFF211318);
+const darkSoft = Color(0xFF3A1D28);
+const darkInk = Color(0xFFF9EFF1);
+const darkMuted = Color(0xFFC4ACB3);
+const darkBorder = Color(0x44D28B96);
+
+const _themeKey = 'newshub_dark_mode';
+final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier(
+  ThemeMode.light,
+);
+
+Future<void> loadThemeMode() async {
+  final prefs = await SharedPreferences.getInstance();
+  final dark = prefs.getBool(_themeKey) ?? false;
+  themeModeNotifier.value = dark ? ThemeMode.dark : ThemeMode.light;
+}
+
+Future<void> toggleThemeMode([bool? forceDark]) async {
+  final nextDark = forceDark ?? (themeModeNotifier.value != ThemeMode.dark);
+  themeModeNotifier.value = nextDark ? ThemeMode.dark : ThemeMode.light;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool(_themeKey, nextDark);
+}
+
+bool isDark(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark;
+Color titleColor(BuildContext context) => isDark(context) ? darkInk : ink;
+Color mutedColor(BuildContext context) =>
+    isDark(context) ? darkMuted : Colors.black54;
+Color subtleColor(BuildContext context) =>
+    isDark(context) ? const Color(0xFF9E878E) : Colors.black45;
+Color cardColor(BuildContext context) =>
+    isDark(context) ? darkSurface : Colors.white;
+Color paperColor(BuildContext context) =>
+    isDark(context) ? darkPaper : paper;
+Color softColor(BuildContext context) =>
+    isDark(context) ? darkSoft : cherrySoft;
+Color accentColor(BuildContext context) =>
+    isDark(context) ? cherryHighlight : blue;
+Color primaryActionColor(BuildContext context) =>
+    isDark(context) ? cherryHighlight : cherryPrimary;
+Color borderColor(BuildContext context) =>
+    isDark(context) ? darkBorder : const Color(0x26702B40);
+
 ThemeData get newsTheme => ThemeData(
   useMaterial3: true,
+  brightness: Brightness.light,
   colorScheme: ColorScheme.fromSeed(
     seedColor: cherryPrimary,
+    brightness: Brightness.light,
     primary: cherryPrimary,
     onPrimary: Colors.white,
     secondary: blue,
@@ -80,14 +128,114 @@ ThemeData get newsTheme => ThemeData(
   ),
 );
 
-void notice(BuildContext c, Object x) => ScaffoldMessenger.of(c).showSnackBar(
-  SnackBar(
-    backgroundColor: ink,
-    content: Text('$x'.replaceFirst('Exception: ', '')),
+ThemeData get newsDarkTheme => ThemeData(
+  useMaterial3: true,
+  brightness: Brightness.dark,
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: cherryPrimary,
+    brightness: Brightness.dark,
+    primary: cherryHighlight,
+    onPrimary: ink,
+    secondary: cherryHighlight,
+    onSecondary: ink,
+    secondaryContainer: darkSoft,
+    onSecondaryContainer: darkInk,
+    surface: darkSurface,
+    onSurface: darkInk,
+  ),
+  scaffoldBackgroundColor: darkPaper,
+  cardColor: darkSurface,
+  dividerColor: darkBorder,
+  dialogTheme: const DialogThemeData(
+    backgroundColor: darkSurface,
+    titleTextStyle: TextStyle(
+      color: darkInk,
+      fontSize: 20,
+      fontWeight: FontWeight.w700,
+    ),
+    contentTextStyle: TextStyle(color: darkMuted, fontSize: 14),
+  ),
+  bottomSheetTheme: const BottomSheetThemeData(
+    backgroundColor: darkSurface,
+    dragHandleColor: darkMuted,
+  ),
+  appBarTheme: const AppBarTheme(
+    backgroundColor: darkPaper,
+    foregroundColor: darkInk,
+    surfaceTintColor: Colors.transparent,
+  ),
+  navigationBarTheme: const NavigationBarThemeData(
+    backgroundColor: Color(0xFF1C0F14),
+    indicatorColor: Color(0xFF4B2130),
+    iconTheme: WidgetStatePropertyAll(IconThemeData(color: darkInk)),
+    labelTextStyle: WidgetStatePropertyAll(
+      TextStyle(color: darkInk, fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+  ),
+  chipTheme: ChipThemeData(
+    backgroundColor: darkSurface,
+    selectedColor: darkSoft,
+    checkmarkColor: cherryHighlight,
+    labelStyle: const TextStyle(color: darkInk),
+    secondaryLabelStyle: const TextStyle(
+      color: cherryHighlight,
+      fontWeight: FontWeight.w600,
+    ),
+    side: const BorderSide(color: darkBorder),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  ),
+  inputDecorationTheme: InputDecorationTheme(
+    filled: true,
+    fillColor: darkSurface,
+    hintStyle: const TextStyle(color: darkMuted),
+    labelStyle: const TextStyle(color: darkMuted),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: darkBorder),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: darkBorder),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: cherryHighlight, width: 1.8),
+    ),
+  ),
+  filledButtonTheme: FilledButtonThemeData(
+    style: FilledButton.styleFrom(
+      backgroundColor: cherryPrimary,
+      foregroundColor: Colors.white,
+      minimumSize: const Size(0, 48),
+    ),
+  ),
+  outlinedButtonTheme: OutlinedButtonThemeData(
+    style: OutlinedButton.styleFrom(
+      foregroundColor: cherryHighlight,
+      side: const BorderSide(color: darkBorder),
+    ),
+  ),
+  textButtonTheme: TextButtonThemeData(
+    style: TextButton.styleFrom(foregroundColor: cherryHighlight),
   ),
 );
 
-Future<bool> confirm(BuildContext c, String title, String text) async =>
+void notice(BuildContext c, Object x) => ScaffoldMessenger.of(c).showSnackBar(
+  SnackBar(
+    backgroundColor: isDark(c) ? darkSoft : ink,
+    content: Text(
+      '$x'.replaceFirst('Exception: ', ''),
+      style: const TextStyle(color: Colors.white),
+    ),
+  ),
+);
+
+Future<bool> confirm(
+  BuildContext c,
+  String title,
+  String text, {
+  String confirmLabel = 'Hapus',
+}) async =>
     await showDialog<bool>(
       context: c,
       builder: (d) => AlertDialog(
@@ -100,7 +248,7 @@ Future<bool> confirm(BuildContext c, String title, String text) async =>
           ),
           FilledButton(
             onPressed: () => Navigator.pop(d, true),
-            child: const Text('Hapus'),
+            child: Text(confirmLabel),
           ),
         ],
       ),
@@ -354,7 +502,7 @@ class LoadError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.cloud_off, size: 42, color: cherryPrimary),
+          Icon(Icons.cloud_off, size: 42, color: primaryActionColor(context)),
           const SizedBox(height: 12),
           Text('$error', textAlign: TextAlign.center),
           TextButton(onPressed: retry, child: const Text('Coba lagi')),
@@ -414,7 +562,7 @@ class NewsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: Colors.white,
+    color: cardColor(context),
     elevation: 0.5,
     margin: const EdgeInsets.only(bottom: 12),
     clipBehavior: Clip.antiAlias,
@@ -428,7 +576,7 @@ class NewsCard extends StatelessWidget {
                 children: [
                   _thumb(200),
                   const SizedBox(height: 12),
-                  info(),
+                  info(context),
                 ],
               )
             : Row(
@@ -436,18 +584,19 @@ class NewsCard extends StatelessWidget {
                 children: [
                   SizedBox(width: 102, child: _thumb(112)),
                   const SizedBox(width: 12),
-                  Expanded(child: info()),
+                  Expanded(child: info(context)),
                 ],
               ),
       ),
     ),
   );
 
-  Widget info() {
+  Widget info(BuildContext context) {
     final excerpt = str(article['content'])
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     final time = formatTime(str(article['created_at']));
+    final muted = mutedColor(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,13 +604,13 @@ class NewsCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
           decoration: BoxDecoration(
-            color: cherrySoft,
+            color: softColor(context),
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text(
             str(article['category']).toUpperCase(),
-            style: const TextStyle(
-              color: blue,
+            style: TextStyle(
+              color: accentColor(context),
               fontSize: 10,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.8,
@@ -476,7 +625,7 @@ class NewsCard extends StatelessWidget {
           style: TextStyle(
             fontSize: featured ? 21 : 15.5,
             fontWeight: FontWeight.w800,
-            color: ink,
+            color: titleColor(context),
             height: 1.25,
           ),
         ),
@@ -488,7 +637,7 @@ class NewsCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: featured ? 13.5 : 12.5,
-              color: Colors.black54,
+              color: muted,
               height: 1.4,
             ),
           ),
@@ -501,30 +650,22 @@ class NewsCard extends StatelessWidget {
                 '${str(article['author'])} • $time',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: Colors.black54),
+                style: TextStyle(fontSize: 11, color: muted),
               ),
             ),
             const SizedBox(width: 8),
-            const Icon(
-              Icons.thumb_up_alt_outlined,
-              size: 13,
-              color: Colors.black54,
-            ),
+            Icon(Icons.thumb_up_alt_outlined, size: 13, color: muted),
             const SizedBox(width: 3),
             Text(
               '${article['likes'] ?? 0}',
-              style: const TextStyle(fontSize: 11.5, color: Colors.black54),
+              style: TextStyle(fontSize: 11.5, color: muted),
             ),
             const SizedBox(width: 8),
-            const Icon(
-              Icons.chat_bubble_outline_rounded,
-              size: 13,
-              color: Colors.black54,
-            ),
+            Icon(Icons.chat_bubble_outline_rounded, size: 13, color: muted),
             const SizedBox(width: 3),
             Text(
               '${article['comment_count'] ?? 0}',
-              style: const TextStyle(fontSize: 11.5, color: Colors.black54),
+              style: TextStyle(fontSize: 11.5, color: muted),
             ),
           ],
         ),
@@ -613,8 +754,8 @@ void _showShareToast(BuildContext context, String msg) {
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
     SnackBar(
-      backgroundColor: ink,
-      content: Text(msg),
+      backgroundColor: isDark(context) ? darkSoft : ink,
+      content: Text(msg, style: const TextStyle(color: Colors.white)),
       duration: const Duration(seconds: 2),
       behavior: SnackBarBehavior.floating,
     ),
@@ -718,13 +859,13 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
           children: [
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Bagikan berita',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
-                      color: ink,
+                      color: titleColor(sheet),
                     ),
                   ),
                 ),
@@ -740,9 +881,9 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: paper,
+                color: paperColor(sheet),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0x26702B40)),
+                border: Border.all(color: borderColor(sheet)),
               ),
               child: Row(
                 children: [
@@ -755,8 +896,8 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                         if (previewCategory.isNotEmpty) ...[
                           Text(
                             previewCategory.toUpperCase(),
-                            style: const TextStyle(
-                              color: blue,
+                            style: TextStyle(
+                              color: accentColor(sheet),
                               fontSize: 10,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.8,
@@ -768,10 +909,10 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                           previewTitle,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
-                            color: ink,
+                            color: titleColor(sheet),
                             height: 1.3,
                           ),
                         ),
@@ -782,12 +923,12 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Bagikan ke',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: Colors.black54,
+                color: mutedColor(sheet),
               ),
             ),
             const SizedBox(height: 10),
@@ -1031,10 +1172,10 @@ class _ShareAppItem extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: ink,
+                color: titleColor(context),
               ),
             ),
           ],
@@ -1090,16 +1231,20 @@ class PaginationBar extends StatelessWidget {
     ];
   }
 
-  Widget _navButton({
+  Widget _navButton(
+    BuildContext context, {
     required IconData icon,
     required String tooltip,
     required VoidCallback? onTap,
   }) {
     final enabled = onTap != null;
+    final dark = isDark(context);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: enabled ? Colors.white : const Color(0xFFF3ECEE),
+        color: enabled
+            ? cardColor(context)
+            : (dark ? darkPaper : const Color(0xFFF3ECEE)),
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
@@ -1109,16 +1254,14 @@ class PaginationBar extends StatelessWidget {
             height: 34,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: enabled
-                    ? const Color(0x33702B40)
-                    : const Color(0x1A702B40),
-              ),
+              border: Border.all(color: borderColor(context)),
             ),
             child: Icon(
               icon,
               size: 20,
-              color: enabled ? cherryPrimary : Colors.black26,
+              color: enabled
+                  ? primaryActionColor(context)
+                  : subtleColor(context),
             ),
           ),
         ),
@@ -1126,10 +1269,10 @@ class PaginationBar extends StatelessWidget {
     );
   }
 
-  Widget _pageButton(int page) {
+  Widget _pageButton(BuildContext context, int page) {
     final active = page == currentPage;
     return Material(
-      color: active ? cherryPrimary : Colors.white,
+      color: active ? cherryPrimary : cardColor(context),
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -1142,7 +1285,7 @@ class PaginationBar extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: active ? cherryPrimary : const Color(0x33702B40),
+              color: active ? cherryPrimary : borderColor(context),
             ),
           ),
           child: Text(
@@ -1150,7 +1293,7 @@ class PaginationBar extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-              color: active ? Colors.white : ink,
+              color: active ? Colors.white : titleColor(context),
             ),
           ),
         ),
@@ -1161,6 +1304,8 @@ class PaginationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pages = _visiblePages();
+    final dark = isDark(context);
+    final barBg = dark ? const Color(0xFF1C0F14) : const Color(0xFFFAF1F3);
     final content = Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Column(
@@ -1168,9 +1313,9 @@ class PaginationBar extends StatelessWidget {
         children: [
           Text(
             'Menampilkan ${startIndex + 1}–$endIndex dari $totalItems $itemLabel',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
-              color: Colors.black54,
+              color: mutedColor(context),
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -1181,6 +1326,7 @@ class PaginationBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _navButton(
+                  context,
                   icon: Icons.chevron_left_rounded,
                   tooltip: 'Halaman sebelumnya',
                   onTap: currentPage > 1
@@ -1191,22 +1337,23 @@ class PaginationBar extends StatelessWidget {
                 for (var i = 0; i < pages.length; i++) ...[
                   if (i > 0) const SizedBox(width: 4),
                   if (pages[i] == null)
-                    const SizedBox(
+                    SizedBox(
                       width: 18,
                       child: Text(
                         '...',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Colors.black45,
+                          color: subtleColor(context),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     )
                   else
-                    _pageButton(pages[i]!),
+                    _pageButton(context, pages[i]!),
                 ],
                 const SizedBox(width: 4),
                 _navButton(
+                  context,
                   icon: Icons.chevron_right_rounded,
                   tooltip: 'Halaman berikutnya',
                   onTap: currentPage < totalPages
@@ -1225,9 +1372,9 @@ class PaginationBar extends StatelessWidget {
         width: double.infinity,
         margin: const EdgeInsets.only(top: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFFAF1F3),
+          color: barBg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0x1F702B40)),
+          border: Border.all(color: borderColor(context)),
         ),
         child: content,
       );
@@ -1235,9 +1382,9 @@ class PaginationBar extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      decoration: const BoxDecoration(
-        color: Color(0xFFFAF1F3),
-        border: Border(top: BorderSide(color: Color(0x1F702B40))),
+      decoration: BoxDecoration(
+        color: barBg,
+        border: Border(top: BorderSide(color: borderColor(context))),
       ),
       child: SafeArea(top: false, child: content),
     );

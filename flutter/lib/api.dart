@@ -146,6 +146,27 @@ class Api {
       await prefs.remove(_tokenKey);
     }
   }
+
+  Future<void> deleteAccount(String password) async {
+    await request('DELETE', 'profile', body: {'password': password});
+    token = null;
+    user = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+  }
+
+  Future<({List<Json> items, int unreadCount})> notifications() async {
+    final r = await request('GET', 'notifications');
+    final items = (r['data'] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    return (items: items, unreadCount: number(r['unread_count']));
+  }
+
+  Future<int> markNotificationRead([int? id]) async {
+    final r = await request('PUT', 'notifications', id: id);
+    return number(r['unread_count']);
+  }
 }
 
 final api = Api();

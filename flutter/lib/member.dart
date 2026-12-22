@@ -78,8 +78,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
-        backgroundColor: ink,
-        content: Text(msg),
+        backgroundColor: isDark(context) ? darkSoft : ink,
+        content: Text(msg, style: const TextStyle(color: Colors.white)),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
       ),
@@ -109,13 +109,13 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
               Center(
                 child: Container(
                   padding: const EdgeInsets.all(14),
-                  decoration: const BoxDecoration(
-                    color: cherrySoft,
+                  decoration: BoxDecoration(
+                    color: softColor(sheet),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.lock_open_rounded,
-                    color: blue,
+                    color: accentColor(sheet),
                     size: 30,
                   ),
                 ),
@@ -124,17 +124,17 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
               Text(
                 'Masuk untuk $actionText',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
-                  color: ink,
+                  color: titleColor(sheet),
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Login atau daftar akun NewsHub agar bisa menyukai, menyimpan berita, dan ikut berdiskusi.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.black54, height: 1.4),
+                style: TextStyle(color: mutedColor(sheet), height: 1.4),
               ),
               const SizedBox(height: 20),
               FilledButton.icon(
@@ -340,6 +340,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final body = <String, dynamic>{
       'comment': text,
       if (target != null) 'parent_id': number(target['root_id']),
+      if (target != null) 'reply_to_id': number(target['id']),
     };
     setState(() => busy = true);
     try {
@@ -349,6 +350,60 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
       setState(() => replyTo = null);
       FocusScope.of(context).unfocus();
       _toast(target != null ? 'Balasan terkirim' : 'Komentar terkirim');
+      await load(silent: true);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _editComment(Json m) async {
+    if (busy) return;
+    final commentId = number(m['id']);
+    final original = str(m['comment']);
+    final ctrl = TextEditingController(text: original);
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Edit komentar'),
+        content: TextField(
+          controller: ctrl,
+          maxLength: 1000,
+          minLines: 2,
+          maxLines: 5,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Tulis komentar Anda...'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, ctrl.text),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (updated == null || !mounted) return;
+    final trimmed = updated.trim();
+    if (trimmed.isEmpty) {
+      _toast('Komentar tidak boleh kosong');
+      return;
+    }
+    if (trimmed == original.trim()) return;
+    setState(() => busy = true);
+    try {
+      await api.request(
+        'PUT',
+        'comments',
+        id: commentId,
+        body: {'comment': trimmed},
+      );
+      if (!mounted) return;
+      _toast('Komentar diperbarui');
       await load(silent: true);
     } catch (e) {
       if (mounted) notice(context, e);
@@ -396,14 +451,19 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final likeCount = number(m['like_count']);
     final isLiking = _likingComments.contains(commentId);
 
+    final muted = mutedColor(context);
+    final subtle = subtleColor(context);
+    final accent = accentColor(context);
+    final primaryAct = primaryActionColor(context);
+
     return Card(
-      color: isReply ? paper : Colors.white,
+      color: isReply ? paperColor(context) : cardColor(context),
       elevation: isReply ? 0 : 0.5,
       margin: EdgeInsets.only(top: isReply ? 6 : 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: isReply
-            ? const BorderSide(color: Color(0x26702B40))
+            ? BorderSide(color: borderColor(context))
             : BorderSide.none,
       ),
       child: Padding(
@@ -418,8 +478,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
           children: [
             CircleAvatar(
               radius: isReply ? 14 : 18,
-              backgroundColor: cherrySoft,
-              foregroundColor: cherryPrimary,
+              backgroundColor: softColor(context),
+              foregroundColor: primaryAct,
               child: Icon(
                 Icons.person_outline,
                 size: isReply ? 16 : 20,
@@ -440,17 +500,14 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: isReply ? 13.5 : 14.5,
-                            color: ink,
+                            color: titleColor(context),
                           ),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Text(
                         formatTime(str(m['created_at'])),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.black45,
-                        ),
+                        style: TextStyle(fontSize: 11, color: subtle),
                       ),
                     ],
                   ),
@@ -466,7 +523,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                         if (!api.admin) ...[
                           TextButton.icon(
                             style: TextButton.styleFrom(
-                              foregroundColor: liked ? blue : Colors.black54,
+                              foregroundColor: liked ? accent : muted,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 2,
@@ -495,7 +552,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                           const SizedBox(width: 4),
                           TextButton.icon(
                             style: TextButton.styleFrom(
-                              foregroundColor: Colors.black54,
+                              foregroundColor: muted,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 2,
@@ -519,17 +576,17 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.thumb_up_alt_outlined,
                                   size: 14,
-                                  color: Colors.black54,
+                                  color: muted,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
                                   '$likeCount',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
-                                    color: Colors.black54,
+                                    color: muted,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -537,11 +594,29 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                             ),
                           ),
                         const Spacer(),
-                        if (canDelete)
+                        if (canDelete) ...[
+                          IconButton(
+                            tooltip: 'Edit komentar',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.all(6),
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: 18,
+                              color: muted,
+                            ),
+                            onPressed: busy ? null : () => _editComment(m),
+                          ),
                           IconButton(
                             tooltip: 'Hapus komentar',
                             visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.delete_outline, size: 19),
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.all(6),
+                            icon: Icon(
+                              Icons.delete_outline,
+                              size: 18,
+                              color: muted,
+                            ),
                             onPressed: busy
                                 ? null
                                 : () => _deleteComment(
@@ -549,6 +624,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                                     replyCount: isReply ? 0 : replyCount,
                                   ),
                           ),
+                        ],
                       ],
                     ),
                   ],
@@ -583,6 +659,12 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final saved = a['bookmarked'] == true;
     final grouped = groupComments(comments);
 
+    final cardBg = cardColor(context);
+    final titleInk = titleColor(context);
+    final accent = accentColor(context);
+    final muted = mutedColor(context);
+    final chipBorder = borderColor(context);
+    final softBg = softColor(context);
     const red = Color(0xFFDC2626);
     const amber = Color(0xFFD97706);
 
@@ -611,20 +693,20 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                 FilterChip(
                   showCheckmark: false,
                   selected: isLiked,
-                  backgroundColor: Colors.white,
-                  selectedColor: cherrySoft,
-                  side: BorderSide(color: isLiked ? blue : Colors.black12),
+                  backgroundColor: cardBg,
+                  selectedColor: softBg,
+                  side: BorderSide(color: isLiked ? accent : chipBorder),
                   avatar: Icon(
                     isLiked
                         ? Icons.thumb_up_alt_rounded
                         : Icons.thumb_up_alt_outlined,
                     size: 18,
-                    color: isLiked ? blue : ink,
+                    color: isLiked ? accent : titleInk,
                   ),
                   label: Text(
                     '${a['likes']} Like',
                     style: TextStyle(
-                      color: isLiked ? blue : ink,
+                      color: isLiked ? accent : titleInk,
                       fontWeight: isLiked ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
@@ -633,20 +715,20 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                 FilterChip(
                   showCheckmark: false,
                   selected: isDisliked,
-                  backgroundColor: Colors.white,
+                  backgroundColor: cardBg,
                   selectedColor: const Color(0x1ADC2626),
-                  side: BorderSide(color: isDisliked ? red : Colors.black12),
+                  side: BorderSide(color: isDisliked ? red : chipBorder),
                   avatar: Icon(
                     isDisliked
                         ? Icons.thumb_down_alt_rounded
                         : Icons.thumb_down_alt_outlined,
                     size: 18,
-                    color: isDisliked ? red : ink,
+                    color: isDisliked ? red : titleInk,
                   ),
                   label: Text(
                     '${a['dislikes']} Dislike',
                     style: TextStyle(
-                      color: isDisliked ? red : ink,
+                      color: isDisliked ? red : titleInk,
                       fontWeight:
                           isDisliked ? FontWeight.w700 : FontWeight.w500,
                     ),
@@ -656,20 +738,20 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                 FilterChip(
                   showCheckmark: false,
                   selected: saved,
-                  backgroundColor: Colors.white,
+                  backgroundColor: cardBg,
                   selectedColor: const Color(0x1FD97706),
-                  side: BorderSide(color: saved ? amber : Colors.black12),
+                  side: BorderSide(color: saved ? amber : chipBorder),
                   avatar: Icon(
                     saved
                         ? Icons.bookmark_rounded
                         : Icons.bookmark_border_rounded,
                     size: 18,
-                    color: saved ? amber : ink,
+                    color: saved ? amber : titleInk,
                   ),
                   label: Text(
                     saved ? 'Tersimpan' : 'Simpan',
                     style: TextStyle(
-                      color: saved ? amber : ink,
+                      color: saved ? amber : titleInk,
                       fontWeight: saved ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
@@ -681,10 +763,10 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
             const Divider(),
             Text(
               'Diskusi (${comments.length})',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
-                color: ink,
+                color: titleInk,
               ),
             ),
             const SizedBox(height: 12),
@@ -702,16 +784,16 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: cherrySoft,
+                          color: softBg,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0x4DA64C61)),
+                          border: Border.all(color: chipBorder),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.reply_rounded,
                               size: 17,
-                              color: blue,
+                              color: accent,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -720,8 +802,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                                 children: [
                                   Text(
                                     'Membalas ${str(replyTo!['name'])}',
-                                    style: const TextStyle(
-                                      color: blue,
+                                    style: TextStyle(
+                                      color: accent,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -731,8 +813,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                                       str(replyTo!['comment']),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.black54,
+                                      style: TextStyle(
+                                        color: muted,
                                         fontSize: 12,
                                       ),
                                     ),
@@ -777,11 +859,11 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                 label: const Text('Masuk untuk berkomentar'),
               ),
             if (comments.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
                 child: Text(
                   'Belum ada komentar. Jadilah yang pertama berkomentar!',
-                  style: TextStyle(color: Colors.black54),
+                  style: TextStyle(color: muted),
                 ),
               ),
             ...grouped.roots.map((m) {
@@ -794,12 +876,9 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                     Container(
                       margin: const EdgeInsets.only(left: 20, top: 2),
                       padding: const EdgeInsets.only(left: 10),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         border: Border(
-                          left: BorderSide(
-                            color: Color(0x4DA64C61),
-                            width: 2,
-                          ),
+                          left: BorderSide(color: chipBorder, width: 2),
                         ),
                       ),
                       child: Column(
@@ -817,4 +896,215 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
       ),
     );
   }
+}
+
+class NotificationsPage extends StatefulWidget {
+  final Future<void> Function(BuildContext context, int articleId) openArticle;
+  const NotificationsPage({super.key, required this.openArticle});
+
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  late Future<({List<Json> items, int unreadCount})> future;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    reload();
+  }
+
+  void reload() {
+    future = api.notifications();
+  }
+
+  Future<void> refresh() async {
+    setState(reload);
+    try {
+      await future;
+    } catch (_) {}
+  }
+
+  Future<void> markAllRead() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await api.markNotificationRead();
+      if (!mounted) return;
+      notice(context, 'Semua notifikasi ditandai sudah dibaca');
+      setState(reload);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> openNotification(Json n) async {
+    final id = number(n['id']);
+    final articleId = number(n['article_id']);
+    final isRead = n['is_read'] == true || str(n['is_read']) == '1';
+    if (!isRead && id > 0) {
+      try {
+        await api.markNotificationRead(id);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (articleId > 0) {
+      await widget.openArticle(context, articleId);
+      if (mounted) setState(reload);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<({List<Json> items, int unreadCount})>(
+    future: future,
+    builder: (c, s) {
+      final data = s.data;
+      final items = data?.items ?? const <Json>[];
+      final unread = data?.unreadCount ?? 0;
+
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Notifikasi'),
+          actions: [
+            if (unread > 0)
+              TextButton(
+                onPressed: busy ? null : markAllRead,
+                child: const Text('Tandai dibaca'),
+              ),
+          ],
+        ),
+        body: s.connectionState != ConnectionState.done
+            ? const Center(child: CircularProgressIndicator())
+            : s.hasError
+            ? LoadError(s.error!, () => setState(reload))
+            : items.isEmpty
+            ? RefreshIndicator(
+                onRefresh: refresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    const SizedBox(height: 110),
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: softColor(context),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.notifications_none_rounded,
+                                size: 38,
+                                color: accentColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'Belum ada notifikasi',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: titleColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Balasan dan like pada komentar Anda akan muncul di sini.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: mutedColor(context)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : RefreshIndicator(
+                onRefresh: refresh,
+                child: ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                  itemCount: items.length,
+                  itemBuilder: (c, i) {
+                    final n = items[i];
+                    final isRead =
+                        n['is_read'] == true || str(n['is_read']) == '1';
+                    final isReply = str(n['type']) == 'reply';
+                    final accent = accentColor(context);
+
+                    return Card(
+                      color: isRead
+                          ? cardColor(context)
+                          : softColor(context).withValues(alpha: 0.72),
+                      elevation: isRead ? 0.5 : 0,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: isRead
+                            ? BorderSide.none
+                            : BorderSide(color: borderColor(context)),
+                      ),
+                      child: ListTile(
+                        onTap: () => openNotification(n),
+                        leading: CircleAvatar(
+                          backgroundColor: isRead
+                              ? softColor(context)
+                              : accent.withValues(alpha: 0.2),
+                          foregroundColor: accent,
+                          child: Icon(
+                            isReply
+                                ? Icons.reply_rounded
+                                : Icons.thumb_up_alt_rounded,
+                            size: 20,
+                          ),
+                        ),
+                        title: Text(
+                          str(n['message']),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: isRead
+                                ? FontWeight.w500
+                                : FontWeight.w700,
+                            color: titleColor(context),
+                          ),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '${str(n['article_title'])} • ${formatTime(str(n['created_at']))}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: mutedColor(context),
+                            ),
+                          ),
+                        ),
+                        trailing: !isRead
+                            ? Container(
+                                width: 9,
+                                height: 9,
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  shape: BoxShape.circle,
+                                ),
+                              )
+                            : null,
+                      ),
+                    );
+                  },
+                ),
+              ),
+      );
+    },
+  );
 }

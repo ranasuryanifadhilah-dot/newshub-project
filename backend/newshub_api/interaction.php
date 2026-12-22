@@ -1,4 +1,17 @@
 <?php
+function createNotification(PDO $db,int $recipientId,int $actorId,int $articleId,?int $commentId,string $type,string $message): void {
+    if($recipientId<1 || $recipientId===$actorId) return;
+    $recipient=query($db,'SELECT role FROM users WHERE id=?',[$recipientId])->fetch();
+    if(!$recipient || $recipient['role']!=='member') return;
+    if($type==='comment_like' && $commentId!==null) {
+        query($db,"DELETE FROM notifications WHERE user_id=? AND actor_id=? AND comment_id=? AND type='comment_like'",[$recipientId,$actorId,$commentId]);
+    }
+    query(
+        $db,
+        'INSERT INTO notifications(user_id,actor_id,article_id,comment_id,type,message) VALUES(?,?,?,?,?,?)',
+        [$recipientId,$actorId,$articleId,$commentId,$type,mb_strimwidth($message,0,255,'...')]
+    );
+}
 if($action==='comments') {
     if($method==='GET') {
         article($db,$id);
@@ -25,15 +38,26 @@ if($action==='comments') {
         $b=input(); $text=field($b,'comment');
         if(mb_strlen($text)<1 || mb_strlen($text)>1000) reply(422,['message'=>'Komentar 1–1000 karakter']);
         $parentId=null;
+        $notifyRecipientId=0;
         if(array_key_exists('parent_id',$b) && $b['parent_id']!==null && $b['parent_id']!=='') {
             $rawParent=$b['parent_id'];
             if((!is_int($rawParent) && !is_string($rawParent)) || !ctype_digit((string)$rawParent) || (int)$rawParent<1) {
                 reply(422,['message'=>'Komentar tujuan balasan tidak valid']);
             }
             $parentId=(int)$rawParent;
-            $parent=query($db,'SELECT id,article_id,parent_id FROM comments WHERE id=?',[$parentId])->fetch();
+            $parent=query($db,'SELECT id,user_id,article_id,parent_id FROM comments WHERE id=?',[$parentId])->fetch();
             if(!$parent || (int)$parent['article_id']!==$id) {
                 reply(422,['message'=>'Komentar tujuan balasan tidak ditemukan pada berita ini']);
+            }
+            $notifyRecipientId=(int)$parent['user_id'];
+            if(array_key_exists('reply_to_id',$b) && $b['reply_to_id']!==null && $b['reply_to_id']!=='') {
+                $rawTarget=$b['reply_to_id'];
+                if((is_int($rawTarget) || is_string($rawTarget)) && ctype_digit((string)$rawTarget) && (int)$rawTarget>0) {
+                    $targetRow=query($db,'SELECT user_id,article_id FROM comments WHERE id=?',[(int)$rawTarget])->fetch();
+                    if($targetRow && (int)$targetRow['article_id']===$id) {
+                        $notifyRecipientId=(int)$targetRow['user_id'];
+                    }
+                }
             }
             // Ratakan ke komentar induk agar thread maksimal 2 tingkat.
             if($parent['parent_id']!==null) {
@@ -41,7 +65,30 @@ if($action==='comments') {
             }
         }
         query($db,'INSERT INTO comments(user_id,article_id,parent_id,comment) VALUES(?,?,?,?)',[$u['id'],$id,$parentId,$text]);
+        $newCommentId=(int)$db->lastInsertId();
+        if($parentId!==null && $notifyRecipientId>0) {
+            createNotification(
+                $db,
+                $notifyRecipientId,
+                (int)$u['id'],
+                $id,
+                $newCommentId,
+                'reply',
+                $u['name'].' membalas komentar Anda: "'.mb_strimwidth($text,0,70,'...').'"'
+            );
+        }
         reply(201,['message'=>$parentId!==null?'Balasan dikirim':'Komentar dikirim']);
+    }
+    if($method==='PUT') {
+        // ID di sini adalah ID komentar, bukan ID artikel.
+        $u=requireRole($db,'member');
+        $m=query($db,'SELECT id,user_id FROM comments WHERE id=?',[$id])->fetch();
+        if(!$m) reply(404,['message'=>'Komentar tidak ditemukan']);
+        if((int)$u['id']!==(int)$m['user_id']) reply(403,['message'=>'Bukan komentar Anda']);
+        $text=field(input(),'comment');
+        if(mb_strlen($text)<1 || mb_strlen($text)>1000) reply(422,['message'=>'Komentar 1–1000 karakter']);
+        query($db,'UPDATE comments SET comment=? WHERE id=?',[$text,$id]);
+        reply(200,['message'=>'Komentar diperbarui']);
     }
     if($method==='DELETE') {
         // ID di sini adalah ID komentar, bukan ID artikel.
@@ -55,15 +102,56 @@ if($action==='comment_likes' && ($method==='PUT' || $method==='DELETE')) {
     // ID di sini adalah ID komentar, bukan ID artikel.
     $u=requireRole($db,'member');
     if($id<1) reply(422,['message'=>'ID komentar wajib']);
-    if(!query($db,'SELECT id FROM comments WHERE id=?',[$id])->fetch()) {
+    $c=query($db,'SELECT id,user_id,article_id,comment FROM comments WHERE id=?',[$id])->fetch();
+    if(!$c) {
         reply(404,['message'=>'Komentar tidak ditemukan']);
     }
     if($method==='PUT') {
         query($db,'INSERT IGNORE INTO comment_likes(comment_id,user_id) VALUES(?,?)',[$id,$u['id']]);
+        createNotification(
+            $db,
+            (int)$c['user_id'],
+            (int)$u['id'],
+            (int)$c['article_id'],
+            $id,
+            'comment_like',
+            $u['name'].' menyukai komentar Anda: "'.mb_strimwidth($c['comment'],0,70,'...').'"'
+        );
         reply(200,['message'=>'Komentar disukai']);
     }
     query($db,'DELETE FROM comment_likes WHERE comment_id=? AND user_id=?',[$id,$u['id']]);
+    query($db,"DELETE FROM notifications WHERE actor_id=? AND comment_id=? AND type='comment_like' AND is_read=0",[$u['id'],$id]);
     reply(200,['message'=>'Like komentar dibatalkan']);
+}
+if($action==='notifications') {
+    $u=requireRole($db,'member');
+    if($method==='GET') {
+        $rows=query(
+            $db,
+            'SELECT n.*,actor.name AS actor_name,a.title AS article_title
+             FROM notifications n
+             JOIN users actor ON actor.id=n.actor_id
+             JOIN articles a ON a.id=n.article_id
+             WHERE n.user_id=?
+             ORDER BY n.id DESC LIMIT 50',
+            [$u['id']]
+        )->fetchAll();
+        foreach($rows as &$row) {
+            $row['is_read']=(bool)$row['is_read'];
+        }
+        unset($row);
+        $unread=(int)query($db,'SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0',[$u['id']])->fetchColumn();
+        reply(200,['data'=>$rows,'unread_count'=>$unread]);
+    }
+    if($method==='PUT') {
+        if($id>0) {
+            query($db,'UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?',[$id,$u['id']]);
+        } else {
+            query($db,'UPDATE notifications SET is_read=1 WHERE user_id=?',[$u['id']]);
+        }
+        $unread=(int)query($db,'SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0',[$u['id']])->fetchColumn();
+        reply(200,['message'=>'Notifikasi diperbarui','unread_count'=>$unread]);
+    }
 }
 if($action==='reactions' && $method==='PUT') {
     $u=requireRole($db,'member'); article($db,$id); $type=field(input(),'reaction_type');
@@ -74,7 +162,10 @@ if($action==='reactions' && $method==='PUT') {
 }
 if($action==='bookmarks') {
     $u=requireRole($db,'member');
-    if($method==='GET') reply(200,['data'=>query($db,articleSelect().' JOIN bookmarks b ON b.article_id=a.id WHERE b.user_id=? ORDER BY a.id DESC',[$u['id']])->fetchAll()]);
+    if($method==='GET') {
+        $rows=query($db,articleSelect().' JOIN bookmarks b ON b.article_id=a.id WHERE b.user_id=? ORDER BY a.id DESC',[$u['id']])->fetchAll();
+        reply(200,['data'=>attachArticleImages($db,$rows)]);
+    }
     article($db,$id);
     if($method==='PUT') {query($db,'INSERT IGNORE INTO bookmarks(user_id,article_id) VALUES(?,?)',[$u['id'],$id]); reply(200,['message'=>'Berita disimpan']);}
     if($method==='DELETE') {query($db,'DELETE FROM bookmarks WHERE user_id=? AND article_id=?',[$u['id'],$id]); reply(200,['message'=>'Bookmark dihapus']);}

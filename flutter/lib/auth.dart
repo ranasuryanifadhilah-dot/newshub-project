@@ -132,10 +132,10 @@ class _AuthPageState extends State<AuthPage> {
                   const SizedBox(height: 26),
                   Text(
                     register ? 'Buat akun baru' : 'Selamat datang',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
-                      color: ink,
+                      color: titleColor(context),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -143,7 +143,7 @@ class _AuthPageState extends State<AuthPage> {
                     register
                         ? 'Mulai perjalanan Anda sebagai pembaca aktif.'
                         : 'Masuk untuk menemukan berita dan berinteraksi dengan berita.',
-                    style: const TextStyle(color: Colors.black54),
+                    style: TextStyle(color: mutedColor(context)),
                   ),
                   const SizedBox(height: 22),
                   if (register) ...[
@@ -173,6 +173,9 @@ class _AuthPageState extends State<AuthPage> {
                   TextFormField(
                     controller: pass,
                     obscureText: hidden,
+                    onChanged: (_) {
+                      if (register) setState(() {});
+                    },
                     decoration: InputDecoration(
                       labelText: 'Password',
                       prefixIcon: const Icon(Icons.lock_outline),
@@ -185,10 +188,27 @@ class _AuthPageState extends State<AuthPage> {
                         ),
                       ),
                     ),
-                    validator: (s) =>
-                        (s ?? '').length < 8 ? 'Minimal 8 karakter' : null,
+                    validator: (s) {
+                      final pw = s ?? '';
+                      if (pw.length < 8) return 'Minimal 8 karakter';
+                      if (pw.length > 72) return 'Maksimal 72 karakter';
+                      if (register) {
+                        if (!RegExp(r'[A-Z]').hasMatch(pw)) {
+                          return 'Harus mengandung minimal 1 huruf besar';
+                        }
+                        if (!RegExp(r'[a-z]').hasMatch(pw)) {
+                          return 'Harus mengandung minimal 1 huruf kecil';
+                        }
+                        if (!RegExp(r'[0-9]').hasMatch(pw)) {
+                          return 'Harus mengandung minimal 1 angka';
+                        }
+                      }
+                      return null;
+                    },
                   ),
                   if (register) ...[
+                    const SizedBox(height: 8),
+                    _PasswordRules(password: pass.text),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: confirmPass,
@@ -238,13 +258,13 @@ class _AuthPageState extends State<AuthPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'PROYEK PRAKTIKUM  •  FLUTTER + MYSQL',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 10,
                       letterSpacing: 1.2,
-                      color: Colors.black54,
+                      color: mutedColor(context),
                     ),
                   ),
                 ],
@@ -257,9 +277,66 @@ class _AuthPageState extends State<AuthPage> {
   );
 }
 
+class _PasswordRules extends StatelessWidget {
+  final String password;
+  const _PasswordRules({required this.password});
+
+  Widget _rule(BuildContext context, bool ok, String label) {
+    final color = ok
+        ? (isDark(context) ? const Color(0xFF4ADE80) : const Color(0xFF15803D))
+        : mutedColor(context);
+    return Row(
+      children: [
+        Icon(
+          ok ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+          size: 14,
+          color: color,
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: color,
+            fontWeight: ok ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasLen = password.length >= 8;
+    final hasCase =
+        RegExp(r'[A-Z]').hasMatch(password) &&
+        RegExp(r'[a-z]').hasMatch(password);
+    final hasNum = RegExp(r'[0-9]').hasMatch(password);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: softColor(context).withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _rule(context, hasLen, 'Minimal 8 karakter'),
+          const SizedBox(height: 3),
+          _rule(context, hasCase, 'Mengandung huruf besar (A–Z) & kecil (a–z)'),
+          const SizedBox(height: 3),
+          _rule(context, hasNum, 'Mengandung minimal 1 angka (0–9)'),
+        ],
+      ),
+    );
+  }
+}
+
 class ProfilePage extends StatefulWidget {
   final VoidCallback changed;
-  const ProfilePage({super.key, required this.changed});
+  final VoidCallback? profileUpdated;
+  const ProfilePage({super.key, required this.changed, this.profileUpdated});
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
@@ -268,6 +345,13 @@ class _ProfilePageState extends State<ProfilePage> {
   bool busy = false;
 
   Future<void> logout() async {
+    final ok = await confirm(
+      context,
+      'Keluar dari akun?',
+      'Anda harus masuk kembali untuk menggunakan fitur akun.',
+      confirmLabel: 'Keluar',
+    );
+    if (!ok || !mounted) return;
     setState(() => busy = true);
     try {
       await api.logout();
@@ -278,6 +362,77 @@ class _ProfilePageState extends State<ProfilePage> {
         setState(() => busy = false);
         widget.changed();
       }
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    final ctrl = TextEditingController();
+    final password = await showDialog<String>(
+      context: context,
+      builder: (d) {
+        bool hidePw = true;
+        return StatefulBuilder(
+          builder: (dCtx, setDialogState) => AlertDialog(
+            title: const Text('Hapus akun permanen?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Seluruh komentar, reaksi, bookmark, dan notifikasi Anda akan dihapus permanen. Masukkan password untuk konfirmasi:',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  obscureText: hidePw,
+                  decoration: InputDecoration(
+                    labelText: 'Password saat ini',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      onPressed: () => setDialogState(() => hidePw = !hidePw),
+                      icon: Icon(
+                        hidePw
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(d),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(d, ctrl.text),
+                child: const Text('Hapus akun'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (password == null || !mounted) return;
+    if (password.isEmpty) {
+      notice(context, 'Masukkan password untuk konfirmasi hapus akun');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await api.deleteAccount(password);
+      if (!mounted) return;
+      notice(context, 'Akun berhasil dihapus');
+      widget.changed();
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -305,6 +460,7 @@ class _ProfilePageState extends State<ProfilePage> {
     try {
       final r = await api.request('PUT', 'profile', body: {'name': value});
       api.user = Map<String, dynamic>.from(r['data'] as Map);
+      widget.profileUpdated?.call();
       if (mounted) notice(context, 'Profil diperbarui');
     } catch (e) {
       if (mounted) notice(context, e);
@@ -318,39 +474,39 @@ class _ProfilePageState extends State<ProfilePage> {
     padding: const EdgeInsets.all(24),
     children: [
       Card(
-        color: Colors.white,
+        color: cardColor(context),
         elevation: 0.5,
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
             children: [
-              const CircleAvatar(
+              CircleAvatar(
                 radius: 38,
-                backgroundColor: cherrySoft,
-                foregroundColor: cherryPrimary,
-                child: Icon(Icons.person, size: 38),
+                backgroundColor: softColor(context),
+                foregroundColor: primaryActionColor(context),
+                child: const Icon(Icons.person, size: 38),
               ),
               const SizedBox(height: 16),
               Text(
                 str(api.user?['name']),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
-                  color: ink,
+                  color: titleColor(context),
                 ),
               ),
               Text(
                 str(api.user?['email']),
-                style: const TextStyle(color: Colors.black54),
+                style: TextStyle(color: mutedColor(context)),
               ),
               const SizedBox(height: 10),
               Chip(
-                backgroundColor: cherrySoft,
+                backgroundColor: softColor(context),
                 side: BorderSide.none,
                 label: Text(
                   api.role.toUpperCase(),
-                  style: const TextStyle(
-                    color: blue,
+                  style: TextStyle(
+                    color: accentColor(context),
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.8,
@@ -361,12 +517,42 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
+      ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeModeNotifier,
+        builder: (context, mode, _) {
+          final dark = mode == ThemeMode.dark;
+          return Card(
+            color: cardColor(context),
+            elevation: 0.5,
+            child: SwitchListTile(
+              secondary: Icon(
+                dark ? Icons.dark_mode_rounded : Icons.light_mode_outlined,
+                color: primaryActionColor(context),
+              ),
+              title: Text(
+                'Mode Gelap',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: titleColor(context),
+                ),
+              ),
+              subtitle: Text(
+                dark ? 'Tema gelap aktif' : 'Tema terang aktif',
+                style: TextStyle(fontSize: 12.5, color: mutedColor(context)),
+              ),
+              value: dark,
+              onChanged: (val) => toggleThemeMode(val),
+            ),
+          );
+        },
+      ),
+      const SizedBox(height: 14),
       OutlinedButton.icon(
         onPressed: busy ? null : edit,
         style: OutlinedButton.styleFrom(
-          foregroundColor: cherryPrimary,
-          side: const BorderSide(color: cherryPrimary),
+          foregroundColor: primaryActionColor(context),
+          side: BorderSide(color: primaryActionColor(context)),
           minimumSize: const Size(0, 48),
         ),
         icon: const Icon(Icons.edit),
@@ -376,13 +562,26 @@ class _ProfilePageState extends State<ProfilePage> {
       FilledButton.tonalIcon(
         onPressed: busy ? null : logout,
         style: FilledButton.styleFrom(
-          backgroundColor: cherrySoft,
-          foregroundColor: cherryPrimary,
+          backgroundColor: softColor(context),
+          foregroundColor: primaryActionColor(context),
           minimumSize: const Size(0, 48),
         ),
         icon: const Icon(Icons.logout),
         label: const Text('Keluar'),
       ),
+      if (api.member) ...[
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: busy ? null : deleteAccount,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFFDC2626),
+            side: const BorderSide(color: Color(0x66DC2626)),
+            minimumSize: const Size(0, 48),
+          ),
+          icon: const Icon(Icons.delete_forever_outlined),
+          label: const Text('Hapus akun'),
+        ),
+      ],
     ],
   );
 }
