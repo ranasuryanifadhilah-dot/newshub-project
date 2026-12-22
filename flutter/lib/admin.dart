@@ -144,15 +144,20 @@ class ManagePage extends StatefulWidget {
 }
 
 class _ManagePageState extends State<ManagePage> {
+  static const _itemsPerPage = 5;
+
   late Future<List<Json>> future;
   final searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   String search = '';
+  int _page = 1;
   bool busy = false;
 
   bool get news => widget.type == 'articles';
   bool get cats => widget.type == 'categories';
   bool get moderation => widget.type == 'moderation';
   bool get members => widget.type == 'members';
+  bool get paginated => members || news;
   bool get searchable => news || moderation || members;
   String get label =>
       news ? 'Berita' : cats ? 'Kategori' : moderation ? 'Komentar' : 'Member';
@@ -166,7 +171,20 @@ class _ManagePageState extends State<ManagePage> {
   @override
   void dispose() {
     searchCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _goToPage(int page) {
+    if (page == _page) return;
+    setState(() => _page = page);
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   void reload() {
@@ -295,7 +313,10 @@ class _ManagePageState extends State<ManagePage> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: searchCtrl,
-                  onChanged: (v) => setState(() => search = v),
+                  onChanged: (v) => setState(() {
+                    search = v;
+                    _page = 1;
+                  }),
                   decoration: InputDecoration(
                     hintText: hint,
                     prefixIcon: const Icon(Icons.search),
@@ -305,7 +326,10 @@ class _ManagePageState extends State<ManagePage> {
                             icon: const Icon(Icons.close_rounded),
                             onPressed: () {
                               searchCtrl.clear();
-                              setState(() => search = '');
+                              setState(() {
+                                search = '';
+                                _page = 1;
+                              });
                             },
                           )
                         : null,
@@ -366,7 +390,10 @@ class _ManagePageState extends State<ManagePage> {
                         OutlinedButton.icon(
                           onPressed: () {
                             searchCtrl.clear();
-                            setState(() => search = '');
+                            setState(() {
+                              search = '';
+                              _page = 1;
+                            });
                           },
                           icon: const Icon(Icons.refresh_rounded),
                           label: const Text('Reset pencarian'),
@@ -377,14 +404,27 @@ class _ManagePageState extends State<ManagePage> {
                 );
               }
 
-              return RefreshIndicator(
+              final totalPages = paginated
+                  ? (rows.length / _itemsPerPage).ceil()
+                  : 1;
+              final currentPage = paginated ? _page.clamp(1, totalPages) : 1;
+              final startIndex =
+                  paginated ? (currentPage - 1) * _itemsPerPage : 0;
+              final endIndex = paginated
+                  ? (startIndex + _itemsPerPage).clamp(0, rows.length)
+                  : rows.length;
+              final visibleRows =
+                  paginated ? rows.sublist(startIndex, endIndex) : rows;
+
+              final list = RefreshIndicator(
                 onRefresh: refresh,
                 child: ListView.builder(
+                  controller: paginated ? _scrollCtrl : null,
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                  itemCount: rows.length,
+                  itemCount: visibleRows.length,
                   itemBuilder: (c, i) {
-                    final row = rows[i];
+                    final row = visibleRows[i];
                     final subtitleText = news
                         ? '${str(row['category'])} • ${formatDateTime(str(row['created_at']))}'
                         : moderation
@@ -454,6 +494,22 @@ class _ManagePageState extends State<ManagePage> {
                     );
                   },
                 ),
+              );
+
+              if (!paginated) return list;
+              return Column(
+                children: [
+                  Expanded(child: list),
+                  PaginationBar(
+                    currentPage: currentPage,
+                    totalPages: totalPages,
+                    startIndex: startIndex,
+                    endIndex: endIndex,
+                    totalItems: rows.length,
+                    itemLabel: news ? 'berita' : 'member',
+                    onPageChanged: _goToPage,
+                  ),
+                ],
               );
             },
           ),

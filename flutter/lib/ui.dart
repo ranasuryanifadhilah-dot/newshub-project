@@ -1043,3 +1043,203 @@ class _ShareAppItem extends StatelessWidget {
     ),
   );
 }
+
+class PaginationBar extends StatelessWidget {
+  final int currentPage, totalPages, startIndex, endIndex, totalItems;
+  final String itemLabel;
+  final ValueChanged<int> onPageChanged;
+  final bool pinned;
+
+  const PaginationBar({
+    super.key,
+    required this.currentPage,
+    required this.totalPages,
+    required this.startIndex,
+    required this.endIndex,
+    required this.totalItems,
+    required this.onPageChanged,
+    this.itemLabel = 'item',
+    this.pinned = true,
+  });
+
+  List<int?> _visiblePages() {
+    if (totalPages <= 5) {
+      return List.generate(totalPages, (i) => i + 1);
+    }
+    if (currentPage <= 3) {
+      return [1, 2, 3, 4, null, totalPages];
+    }
+    if (currentPage >= totalPages - 2) {
+      return [
+        1,
+        null,
+        totalPages - 3,
+        totalPages - 2,
+        totalPages - 1,
+        totalPages,
+      ];
+    }
+    return [
+      1,
+      null,
+      currentPage - 1,
+      currentPage,
+      currentPage + 1,
+      null,
+      totalPages,
+    ];
+  }
+
+  Widget _navButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+  }) {
+    final enabled = onTap != null;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: enabled ? Colors.white : const Color(0xFFF3ECEE),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: enabled
+                    ? const Color(0x33702B40)
+                    : const Color(0x1A702B40),
+              ),
+            ),
+            child: Icon(
+              icon,
+              size: 20,
+              color: enabled ? cherryPrimary : Colors.black26,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pageButton(int page) {
+    final active = page == currentPage;
+    return Material(
+      color: active ? cherryPrimary : Colors.white,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: active ? null : () => onPageChanged(page),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 34),
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: active ? cherryPrimary : const Color(0x33702B40),
+            ),
+          ),
+          child: Text(
+            '$page',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+              color: active ? Colors.white : ink,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = _visiblePages();
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Menampilkan ${startIndex + 1}–$endIndex dari $totalItems $itemLabel',
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: Colors.black54,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _navButton(
+                  icon: Icons.chevron_left_rounded,
+                  tooltip: 'Halaman sebelumnya',
+                  onTap: currentPage > 1
+                      ? () => onPageChanged(currentPage - 1)
+                      : null,
+                ),
+                const SizedBox(width: 4),
+                for (var i = 0; i < pages.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  if (pages[i] == null)
+                    const SizedBox(
+                      width: 18,
+                      child: Text(
+                        '...',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.black45,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  else
+                    _pageButton(pages[i]!),
+                ],
+                const SizedBox(width: 4),
+                _navButton(
+                  icon: Icons.chevron_right_rounded,
+                  tooltip: 'Halaman berikutnya',
+                  onTap: currentPage < totalPages
+                      ? () => onPageChanged(currentPage + 1)
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!pinned) {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFAF1F3),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0x1F702B40)),
+        ),
+        child: content,
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: Color(0xFFFAF1F3),
+        border: Border(top: BorderSide(color: Color(0x1F702B40))),
+      ),
+      child: SafeArea(top: false, child: content),
+    );
+  }
+}
