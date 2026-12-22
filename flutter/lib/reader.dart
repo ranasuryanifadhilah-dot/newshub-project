@@ -21,6 +21,7 @@ class ReaderPage extends StatefulWidget {
 }
 
 class _ReaderPageState extends State<ReaderPage> {
+  static const _articlesPerPage = 5;
   static const _sortLabels = {
     'latest': 'Terbaru',
     'likes': 'Like terbanyak',
@@ -30,7 +31,9 @@ class _ReaderPageState extends State<ReaderPage> {
 
   late Future<List<List<Json>>> future;
   final searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   String search = '', category = 'Semua', sortBy = 'latest';
+  int _page = 1;
 
   @override
   void initState() {
@@ -41,7 +44,20 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void dispose() {
     searchCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _goToPage(int page) {
+    if (page == _page) return;
+    setState(() => _page = page);
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   void reload() {
@@ -64,6 +80,7 @@ class _ReaderPageState extends State<ReaderPage> {
       search = '';
       category = 'Semua';
       sortBy = 'latest';
+      _page = 1;
     });
   }
 
@@ -113,9 +130,18 @@ class _ReaderPageState extends State<ReaderPage> {
         return number(b['id']).compareTo(number(a['id']));
       });
 
+      final totalPages =
+          rows.isEmpty ? 1 : (rows.length / _articlesPerPage).ceil();
+      final currentPage = _page.clamp(1, totalPages);
+      final startIndex = (currentPage - 1) * _articlesPerPage;
+      final endIndex = (startIndex + _articlesPerPage).clamp(0, rows.length);
+      final visibleRows =
+          rows.isEmpty ? const <Json>[] : rows.sublist(startIndex, endIndex);
+
       final isFiltered = query.isNotEmpty || chosen != 'Semua';
       final showTopStory =
-          rows.isNotEmpty &&
+          visibleRows.isNotEmpty &&
+          currentPage == 1 &&
           !widget.explore &&
           !widget.saved &&
           !isFiltered &&
@@ -124,6 +150,7 @@ class _ReaderPageState extends State<ReaderPage> {
       return RefreshIndicator(
         onRefresh: refresh,
         child: ListView(
+          controller: _scrollCtrl,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
           children: [
@@ -148,7 +175,10 @@ class _ReaderPageState extends State<ReaderPage> {
             const SizedBox(height: 16),
             TextField(
               controller: searchCtrl,
-              onChanged: (v) => setState(() => search = v),
+              onChanged: (v) => setState(() {
+                search = v;
+                _page = 1;
+              }),
               decoration: InputDecoration(
                 hintText: widget.saved
                     ? 'Cari di berita tersimpan...'
@@ -160,7 +190,10 @@ class _ReaderPageState extends State<ReaderPage> {
                         icon: const Icon(Icons.close_rounded),
                         onPressed: () {
                           searchCtrl.clear();
-                          setState(() => search = '');
+                          setState(() {
+                            search = '';
+                            _page = 1;
+                          });
                         },
                       )
                     : null,
@@ -178,7 +211,10 @@ class _ReaderPageState extends State<ReaderPage> {
                         child: ChoiceChip(
                           label: Text(n),
                           selected: chosen == n,
-                          onSelected: (_) => setState(() => category = n),
+                          onSelected: (_) => setState(() {
+                            category = n;
+                            _page = 1;
+                          }),
                         ),
                       ),
                     )
@@ -194,7 +230,10 @@ class _ReaderPageState extends State<ReaderPage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  onSelected: (v) => setState(() => sortBy = v),
+                  onSelected: (v) => setState(() {
+                    sortBy = v;
+                    _page = 1;
+                  }),
                   itemBuilder: (_) => _sortLabels.entries
                       .map(
                         (e) => PopupMenuItem<String>(
@@ -283,7 +322,11 @@ class _ReaderPageState extends State<ReaderPage> {
                 ),
               ),
               const SizedBox(height: 6),
-              NewsCard(rows.first, () => open(rows.first), featured: true),
+              NewsCard(
+                visibleRows.first,
+                () => open(visibleRows.first),
+                featured: true,
+              ),
               const SizedBox(height: 14),
               const Text(
                 'Berita lainnya',
@@ -295,9 +338,20 @@ class _ReaderPageState extends State<ReaderPage> {
               ),
               const SizedBox(height: 8),
             ],
-            ...rows
+            ...visibleRows
                 .skip(showTopStory ? 1 : 0)
                 .map((a) => NewsCard(a, () => open(a))),
+            if (rows.isNotEmpty)
+              PaginationBar(
+                currentPage: currentPage,
+                totalPages: totalPages,
+                startIndex: startIndex,
+                endIndex: endIndex,
+                totalItems: rows.length,
+                itemLabel: 'berita',
+                pinned: false,
+                onPageChanged: _goToPage,
+              ),
           ],
         ),
       );
