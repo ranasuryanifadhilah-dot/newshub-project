@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
+import 'member.dart';
+import 'read_tracker.dart';
+import 'prefs.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -343,6 +346,44 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   bool busy = false;
+  int? _savedCount;
+
+  @override
+  void initState() {
+    super.initState();
+    if (api.member) _loadStats();
+  }
+
+  Future<void> _loadStats() async {
+    try {
+      final rows = await api.list('bookmarks');
+      if (mounted) setState(() => _savedCount = rows.length);
+    } catch (_) {}
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ReadingHistoryPage()),
+    );
+    if (mounted && api.member) _loadStats();
+  }
+
+  Future<void> _openInterests() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const OnboardingTopicsPage(isOnboarding: false),
+      ),
+    );
+  }
+
+  Future<void> _openNotifPrefs() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const NotificationPrefsPage()),
+    );
+  }
 
   Future<void> logout() async {
     final ok = await confirm(
@@ -424,8 +465,11 @@ class _ProfilePageState extends State<ProfilePage> {
       return;
     }
     setState(() => busy = true);
+    final uid = api.user?['id'];
     try {
       await api.deleteAccount(password);
+      await ReadTracker.purgeUser(uid);
+      await AppPrefs.purgeUser(uid);
       if (!mounted) return;
       notice(context, 'Akun berhasil dihapus');
       widget.changed();
@@ -518,6 +562,116 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
       const SizedBox(height: 12),
+      if (api.member) ...[
+        ValueListenableBuilder<Set<String>>(
+          valueListenable: ReadTracker.readIds,
+          builder: (context, _, _) {
+            final week = ReadTracker.readThisWeekCount();
+            final total = ReadTracker.totalReadCount();
+            final saved = _savedCount == null ? '-' : '$_savedCount';
+            Widget stat(String value, String label) => Expanded(
+              child: Column(
+                children: [
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: primaryActionColor(context),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: mutedColor(context),
+                    ),
+                  ),
+                ],
+              ),
+            );
+            return Card(
+              color: cardColor(context),
+              elevation: 0.5,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 16,
+                ),
+                child: Row(
+                  children: [
+                    stat('$week', 'Minggu ini'),
+                    stat(saved, 'Tersimpan'),
+                    stat('$total', 'Total dibaca'),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        Card(
+          color: cardColor(context),
+          elevation: 0.5,
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(
+                  Icons.history_rounded,
+                  color: primaryActionColor(context),
+                ),
+                title: const Text(
+                  'Riwayat Bacaan',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'Lihat kembali berita yang pernah dibuka',
+                  style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _openHistory,
+              ),
+              Divider(height: 1, color: borderColor(context)),
+              ListTile(
+                leading: Icon(
+                  Icons.tune_rounded,
+                  color: primaryActionColor(context),
+                ),
+                title: const Text(
+                  'Topik Favorit',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'Atur minat untuk feed "Untuk Kamu"',
+                  style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _openInterests,
+              ),
+              Divider(height: 1, color: borderColor(context)),
+              ListTile(
+                leading: Icon(
+                  Icons.notifications_active_outlined,
+                  color: primaryActionColor(context),
+                ),
+                title: const Text(
+                  'Notifikasi Minat',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'Breaking News & berita kategori pilihan',
+                  style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _openNotifPrefs,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
       ValueListenableBuilder<ThemeMode>(
         valueListenable: themeModeNotifier,
         builder: (context, mode, _) {
@@ -584,4 +738,269 @@ class _ProfilePageState extends State<ProfilePage> {
       ],
     ],
   );
+}
+
+class ReadingHistoryPage extends StatefulWidget {
+  const ReadingHistoryPage({super.key});
+  @override
+  State<ReadingHistoryPage> createState() => _ReadingHistoryPageState();
+}
+
+class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
+  late Future<List<Json>> future;
+
+  @override
+  void initState() {
+    super.initState();
+    reload();
+  }
+
+  void reload() {
+    future = api.list('articles');
+  }
+
+  Future<void> _clear() async {
+    final ok = await confirm(
+      context,
+      'Hapus riwayat bacaan?',
+      'Daftar riwayat dan tanda sudah dibaca di perangkat ini akan dibersihkan.',
+    );
+    if (!ok || !mounted) return;
+    await ReadTracker.clearCurrentUser();
+    if (mounted) notice(context, 'Riwayat bacaan dibersihkan');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Riwayat Bacaan'),
+        actions: [
+          ValueListenableBuilder<Set<String>>(
+            valueListenable: ReadTracker.readIds,
+            builder: (_, _, _) => ReadTracker.totalReadCount() == 0
+                ? const SizedBox.shrink()
+                : IconButton(
+                    tooltip: 'Hapus riwayat',
+                    onPressed: _clear,
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<Json>>(
+        future: future,
+        builder: (c, s) {
+          if (s.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (s.hasError) return LoadError(s.error!, () => setState(reload));
+          final byId = {for (final a in s.data!) number(a['id']): a};
+          return ValueListenableBuilder<Set<String>>(
+            valueListenable: ReadTracker.readIds,
+            builder: (_, _, _) {
+              final entries = ReadTracker.historyForCurrentUser()
+                  .where((e) => byId.containsKey(e.id))
+                  .toList();
+              if (entries.isEmpty) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Belum ada riwayat bacaan.',
+                      style: TextStyle(color: mutedColor(context)),
+                    ),
+                  ),
+                );
+              }
+              return ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                itemCount: entries.length,
+                itemBuilder: (_, i) {
+                  final e = entries[i];
+                  final a = byId[e.id]!;
+                  final when = e.readAt == null
+                      ? 'Sebelumnya'
+                      : formatTime(e.readAt!.toIso8601String());
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4, bottom: 4),
+                        child: Text(
+                          'Dibaca $when',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor(context),
+                          ),
+                        ),
+                      ),
+                      NewsCard(
+                        a,
+                        () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => InteractiveDetail(
+                                e.id,
+                                login: () async => false,
+                              ),
+                            ),
+                          );
+                          if (mounted) setState(reload);
+                        },
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class NotificationPrefsPage extends StatefulWidget {
+  const NotificationPrefsPage({super.key});
+  @override
+  State<NotificationPrefsPage> createState() => _NotificationPrefsPageState();
+}
+
+class _NotificationPrefsPageState extends State<NotificationPrefsPage> {
+  bool loading = true, busy = false, breakingEnabled = true;
+  Object? error;
+  List<Json> cats = const [];
+  Set<int> selected = {};
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final res = await Future.wait([
+        api.list('categories'),
+        api.notificationPrefs(),
+      ]);
+      if (!mounted) return;
+      final p = res[1] as ({bool breakingEnabled, List<int> categoryIds});
+      setState(() {
+        cats = res[0] as List<Json>;
+        breakingEnabled = p.breakingEnabled;
+        selected = p.categoryIds.toSet();
+        loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e;
+          loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> save() async {
+    setState(() => busy = true);
+    try {
+      await api.saveNotificationPrefs(
+        breakingEnabled: breakingEnabled,
+        categoryIds: selected.toList(),
+      );
+      if (!mounted) return;
+      notice(context, 'Pengaturan notifikasi disimpan');
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Notifikasi Minat')),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+          ? LoadError(error!, load)
+          : ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Card(
+                  color: cardColor(context),
+                  elevation: 0.5,
+                  child: SwitchListTile(
+                    secondary: const Icon(
+                      Icons.bolt_rounded,
+                      color: Color(0xFFDC2626),
+                    ),
+                    title: const Text(
+                      'Breaking News',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      'Terima notifikasi in-app saat redaksi menerbitkan berita penting.',
+                      style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                    ),
+                    value: breakingEnabled,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() => breakingEnabled = v),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Kategori pilihan',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: titleColor(context),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Pilih kategori yang ingin memicu notifikasi berita baru.',
+                  style: TextStyle(fontSize: 12.5, color: mutedColor(context)),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: cats.map((cat) {
+                    final id = number(cat['id']);
+                    return FilterChip(
+                      label: Text(str(cat['name'])),
+                      selected: selected.contains(id),
+                      onSelected: busy
+                          ? null
+                          : (val) => setState(() {
+                              if (val) {
+                                selected.add(id);
+                              } else {
+                                selected.remove(id);
+                              }
+                            }),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: busy ? null : save,
+                  child: Text(busy ? 'Menyimpan...' : 'Simpan pengaturan'),
+                ),
+              ],
+            ),
+    );
+  }
 }

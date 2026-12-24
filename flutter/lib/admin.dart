@@ -203,6 +203,27 @@ class _DashboardState extends State<Dashboard> {
                 MaterialPageRoute(builder: (_) => BasicDetail(id)),
               ),
             ),
+            if (number(data['open_reports']) > 0) ...[
+              const SizedBox(height: 12),
+              Card(
+                color: cardColor(context),
+                elevation: 0.5,
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.flag_rounded,
+                    color: Color(0xFFDC2626),
+                  ),
+                  title: Text(
+                    '${number(data['open_reports'])} laporan komentar perlu ditinjau',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    'Buka tab Komentar lalu pilih filter Dilaporkan.',
+                    style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       );
@@ -636,7 +657,10 @@ class _EngagementCard extends StatelessWidget {
     ];
     final total = segments.fold<int>(0, (p, e) => p + e.value);
     final maxScore = topArticles.fold<int>(1, (p, a) {
-      final score = number(a['likes']) + number(a['comments']);
+      final score =
+          number(a['views']) +
+          number(a['likes']) * 2 +
+          number(a['comments']) * 2;
       return score > p ? score : p;
     });
 
@@ -736,9 +760,10 @@ class _EngagementCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               ...topArticles.map((a) {
+                final aViews = number(a['views']);
                 final aLikes = number(a['likes']);
                 final aComments = number(a['comments']);
-                final score = aLikes + aComments;
+                final score = aViews + aLikes * 2 + aComments * 2;
                 final ratio = score / maxScore;
                 return InkWell(
                   borderRadius: BorderRadius.circular(10),
@@ -764,7 +789,7 @@ class _EngagementCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              '$aLikes like • $aComments kom',
+                              '$aViews view • $aLikes like • $aComments kom',
                               style: TextStyle(fontSize: 11, color: muted),
                             ),
                           ],
@@ -805,9 +830,11 @@ class _ManagePageState extends State<ManagePage> {
   static const _itemsPerPage = 5;
 
   late Future<List<Json>> future;
+  List<Json> _reports = const [];
   final searchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   String search = '';
+  String _modFilter = 'all';
   int _page = 1;
   bool busy = false;
 
@@ -847,6 +874,47 @@ class _ManagePageState extends State<ManagePage> {
 
   void reload() {
     future = api.list(widget.type);
+    if (moderation) {
+      api.commentReports().then((rows) {
+        if (mounted) setState(() => _reports = rows);
+      }).catchError((_) {});
+    }
+  }
+
+  Future<void> _dismissReport(Json rep) async {
+    setState(() => busy = true);
+    try {
+      await api.updateReportStatus(number(rep['id']), 'dismissed');
+      if (mounted) {
+        notice(context, 'Laporan diabaikan');
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _deleteReportedComment(Json rep) async {
+    final ok = await confirm(
+      context,
+      'Hapus komentar?',
+      'Komentar dari ${str(rep['comment_author'])} pada berita "${str(rep['article_title'])}" akan dihapus permanen.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await api.request('DELETE', 'comments', id: number(rep['comment_id']));
+      if (mounted) {
+        notice(context, 'Komentar berhasil dihapus');
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> refresh() async {
@@ -994,11 +1062,153 @@ class _ManagePageState extends State<ManagePage> {
                   ),
                 ),
               ],
+              if (moderation) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Semua'),
+                      selected: _modFilter == 'all',
+                      onSelected: (_) => setState(() => _modFilter = 'all'),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(
+                        _reports.isEmpty
+                            ? 'Dilaporkan'
+                            : 'Dilaporkan (${_reports.length})',
+                      ),
+                      selected: _modFilter == 'reported',
+                      onSelected: (_) => setState(() => _modFilter = 'reported'),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
         Expanded(
-          child: FutureBuilder<List<Json>>(
+          child: moderation && _modFilter == 'reported'
+              ? (() {
+                  final filteredReps = query.isEmpty
+                      ? _reports
+                      : _reports
+                            .where(
+                              (rep) =>
+                                  '${rep['reason']} ${rep['reporter_name']} ${rep['comment_author']} ${rep['article_title']} ${rep['comment_text']} ${rep['note']}'
+                                      .toLowerCase()
+                                      .contains(query),
+                            )
+                            .toList();
+                  if (filteredReps.isEmpty) {
+                    return Center(
+                      child: Text(
+                        _reports.isEmpty
+                            ? 'Tidak ada laporan komentar terbuka.'
+                            : 'Laporan tidak ditemukan untuk "${search.trim()}"',
+                        style: TextStyle(color: mutedColor(context)),
+                      ),
+                    );
+                  }
+                  return RefreshIndicator(
+                        onRefresh: refresh,
+                        child: ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                          itemCount: filteredReps.length,
+                          itemBuilder: (_, i) {
+                            final rep = filteredReps[i];
+                            final note = str(rep['note']).trim();
+                            return Card(
+                              color: cardColor(context),
+                              elevation: 0.5,
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.flag_rounded,
+                                          size: 16,
+                                          color: Color(0xFFDC2626),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            '${str(rep['reason'])} • oleh ${str(rep['reporter_name'])}',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFFDC2626),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      '${str(rep['comment_author'])} • ${str(rep['article_title'])}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: mutedColor(context),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(str(rep['comment_text'])),
+                                    if (note.isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Catatan: $note',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: mutedColor(context),
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => _dismissReport(rep),
+                                          child: const Text('Abaikan'),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        FilledButton.tonal(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: const Color(
+                                              0x1ADC2626,
+                                            ),
+                                            foregroundColor: const Color(
+                                              0xFFDC2626,
+                                            ),
+                                            minimumSize: const Size(0, 36),
+                                          ),
+                                          onPressed: busy
+                                              ? null
+                                              : () => _deleteReportedComment(rep),
+                                          child: const Text('Hapus komentar'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                })()
+              : FutureBuilder<List<Json>>(
             future: future,
             builder: (c, s) {
               if (s.connectionState != ConnectionState.done) {
@@ -1122,10 +1332,29 @@ class _ManagePageState extends State<ManagePage> {
                         ),
                         subtitle: subtitleText.isEmpty
                             ? null
-                            : Text(
-                                subtitleText,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    subtitleText,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (moderation &&
+                                      number(row['report_count']) > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        '${number(row['report_count'])} laporan terbuka',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFFDC2626),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                         trailing: PopupMenuButton<String>(
                           enabled: !busy,
@@ -1235,6 +1464,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
       : List<String>.from(articleImages(widget.row!));
   late Future<List<Json>> cats;
   int? category;
+  bool isBreaking = false;
   bool busy = false;
   bool uploading = false;
   String uploadStatus = '';
@@ -1243,6 +1473,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
   void initState() {
     super.initState();
     category = widget.row == null ? null : number(widget.row!['category_id']);
+    isBreaking = widget.row != null && isBreakingArticle(widget.row!);
     cats = api.list('categories');
   }
 
@@ -1370,6 +1601,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
           ? 'Redaksi'
           : str(api.user?['name']),
       'created_at': DateTime.now().toIso8601String(),
+      'is_breaking': isBreaking,
       'image_url': _slides.isEmpty ? '' : _slides.first,
       'images': List<String>.from(_slides),
       'content': content.text.trim().isEmpty
@@ -1400,6 +1632,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
           'image_url': _slides.isEmpty ? '' : _slides.first,
           'images': _slides,
           'category_id': category,
+          'is_breaking': isBreaking,
         },
       );
       if (mounted) Navigator.pop(context, true);
@@ -1466,7 +1699,30 @@ class _ArticleEditorState extends State<ArticleEditor> {
                           : (v) => setState(() => category = v),
                       validator: (v) => v == null ? 'Pilih kategori' : null,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(
+                        Icons.bolt_rounded,
+                        color: Color(0xFFDC2626),
+                      ),
+                      title: const Text(
+                        'Tandai sebagai Breaking News',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        'Kirim notifikasi in-app ke member yang mengaktifkan Breaking News.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: mutedColor(context),
+                        ),
+                      ),
+                      value: isBreaking,
+                      onChanged: (busy || uploading)
+                          ? null
+                          : (v) => setState(() => isBreaking = v),
+                    ),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(

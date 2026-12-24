@@ -297,6 +297,33 @@ String formatDateTime(String raw) {
   return '${local.day} ${months[local.month - 1]} ${local.year}, $hh:$mm';
 }
 
+bool isBreakingArticle(Json a) =>
+    a['is_breaking'] == true || str(a['is_breaking']) == '1';
+
+int estimateReadMinutes(String content) {
+  final clean = content.trim();
+  if (clean.isEmpty) return 1;
+  final words = clean.split(RegExp(r'\s+')).length;
+  return (words / 200).ceil().clamp(1, 99);
+}
+
+Widget breakingBadge() => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+  decoration: BoxDecoration(
+    color: const Color(0xFFDC2626),
+    borderRadius: BorderRadius.circular(999),
+  ),
+  child: const Text(
+    'BREAKING',
+    style: TextStyle(
+      color: Colors.white,
+      fontSize: 9.5,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0.7,
+    ),
+  ),
+);
+
 List<String> articleImages(Json a) {
   final raw = a['images'];
   final list = <String>[];
@@ -602,21 +629,29 @@ class NewsCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-          decoration: BoxDecoration(
-            color: softColor(context),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            str(article['category']).toUpperCase(),
-            style: TextStyle(
-              color: accentColor(context),
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(
+                color: softColor(context),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                str(article['category']).toUpperCase(),
+                style: TextStyle(
+                  color: accentColor(context),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
+              ),
             ),
-          ),
+            if (isBreakingArticle(article)) breakingBadge(),
+          ],
         ),
         const SizedBox(height: 6),
         Text(
@@ -656,13 +691,20 @@ class NewsCard extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             ReadCheckIcon(newsId: article['id']),
+            Icon(Icons.visibility_outlined, size: 13, color: muted),
+            const SizedBox(width: 3),
+            Text(
+              '${number(article['views'])}',
+              style: TextStyle(fontSize: 11.5, color: muted),
+            ),
+            const SizedBox(width: 7),
             Icon(Icons.thumb_up_alt_outlined, size: 13, color: muted),
             const SizedBox(width: 3),
             Text(
               '${article['likes'] ?? 0}',
               style: TextStyle(fontSize: 11.5, color: muted),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 7),
             Icon(Icons.chat_bubble_outline_rounded, size: 13, color: muted),
             const SizedBox(width: 3),
             Text(

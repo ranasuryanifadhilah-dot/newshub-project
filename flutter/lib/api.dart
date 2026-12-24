@@ -79,10 +79,15 @@ class Api {
     String action, {
     int? id,
     Json? body,
+    Map<String, String>? query,
   }) async {
-    final uri = Uri.parse(
-      base,
-    ).replace(queryParameters: {'action': action, if (id != null) 'id': '$id'});
+    final uri = Uri.parse(base).replace(
+      queryParameters: {
+        'action': action,
+        if (id != null) 'id': '$id',
+        ...?query,
+      },
+    );
     final req = http.Request(method, uri);
     req.headers['Content-Type'] = 'application/json';
     if (token != null) req.headers['X-Auth-Token'] = token!;
@@ -112,9 +117,16 @@ class Api {
         .toList();
   }
 
-  Future<Json> detail(int id) async => Map<String, dynamic>.from(
-    (await request('GET', 'articles', id: id))['data'] as Map,
-  );
+  Future<Json> detail(int id, {bool trackView = false}) async =>
+      Map<String, dynamic>.from(
+        (await request(
+              'GET',
+              'articles',
+              id: id,
+              query: trackView ? const {'track_view': '1'} : null,
+            ))['data']
+            as Map,
+      );
 
   Future<void> login(String email, String password) async {
     final r = await request(
@@ -166,6 +178,48 @@ class Api {
   Future<int> markNotificationRead([int? id]) async {
     final r = await request('PUT', 'notifications', id: id);
     return number(r['unread_count']);
+  }
+
+  Future<void> reportComment(int commentId, String reason, String note) async {
+    await request(
+      'POST',
+      'comment_reports',
+      id: commentId,
+      body: {'reason': reason, 'note': note},
+    );
+  }
+
+  Future<List<Json>> commentReports() => list('comment_reports');
+
+  Future<void> updateReportStatus(int reportId, String status) async {
+    await request(
+      'PUT',
+      'comment_reports',
+      id: reportId,
+      body: {'status': status},
+    );
+  }
+
+  Future<({bool breakingEnabled, List<int> categoryIds})>
+  notificationPrefs() async {
+    final r = await request('GET', 'notification_prefs');
+    final data = Map<String, dynamic>.from(r['data'] as Map);
+    final raw = (data['category_ids'] as List?) ?? const [];
+    return (
+      breakingEnabled: data['breaking_enabled'] != false,
+      categoryIds: raw.map(number).where((id) => id > 0).toList(),
+    );
+  }
+
+  Future<void> saveNotificationPrefs({
+    required bool breakingEnabled,
+    required List<int> categoryIds,
+  }) async {
+    await request(
+      'PUT',
+      'notification_prefs',
+      body: {'breaking_enabled': breakingEnabled, 'category_ids': categoryIds},
+    );
   }
 }
 

@@ -3,6 +3,7 @@ import 'api.dart';
 import 'ui.dart';
 import 'reader.dart';
 import 'read_tracker.dart';
+import 'prefs.dart';
 
 class InteractiveDetail extends StatefulWidget {
   final int id;
@@ -15,7 +16,10 @@ class InteractiveDetail extends StatefulWidget {
 class _InteractiveDetailState extends State<InteractiveDetail> {
   final comment = TextEditingController();
   final commentFocus = FocusNode();
+  final _scrollCtrl = ScrollController();
   final _inputKey = GlobalKey();
+  final _bodyKey = GlobalKey();
+  final ValueNotifier<double> _readProgress = ValueNotifier(0);
   final Set<int> _likingComments = {};
   Json? article;
   Json? replyTo;
@@ -26,18 +30,138 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
   @override
   void initState() {
     super.initState();
-    ReadTracker.markAsRead(widget.id);
-    load();
+    if (api.member) ReadTracker.markAsRead(widget.id);
+    _scrollCtrl.addListener(_updateProgress);
+    load(trackView: true);
   }
 
   @override
   void dispose() {
     comment.dispose();
     commentFocus.dispose();
+    _scrollCtrl.dispose();
+    _readProgress.dispose();
     super.dispose();
   }
 
-  Future<void> load({bool silent = false}) async {
+  void _updateProgress() {
+    if (!_scrollCtrl.hasClients) return;
+    final box = _bodyKey.currentContext?.findRenderObject();
+    double target = _scrollCtrl.position.maxScrollExtent;
+    if (box is RenderBox) {
+      target = box.size.height + 20 - _scrollCtrl.position.viewportDimension;
+    }
+    final next = target <= 0
+        ? 1.0
+        : (_scrollCtrl.offset / target).clamp(0.0, 1.0);
+    if ((next - _readProgress.value).abs() > 0.005) {
+      _readProgress.value = next;
+    }
+  }
+
+  Future<void> _showFontSizeSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+          child: ValueListenableBuilder<double>(
+            valueListenable: readingFontSizeNotifier,
+            builder: (ctx, size, _) {
+              final label = size % 1 == 0
+                  ? '${size.toInt()} pt'
+                  : '${size.toStringAsFixed(1)} pt';
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Ukuran teks artikel',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: titleColor(ctx),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      OutlinedButton(
+                        onPressed: size <= minReadingFontSize
+                            ? null
+                            : () => AppPrefs.setReadingFontSize(
+                                size - readingFontStep,
+                              ),
+                        child: const Text(
+                          'A-',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(width: 18),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor(ctx),
+                        ),
+                      ),
+                      const SizedBox(width: 18),
+                      OutlinedButton(
+                        onPressed: size >= maxReadingFontSize
+                            ? null
+                            : () => AppPrefs.setReadingFontSize(
+                                size + readingFontStep,
+                              ),
+                        child: const Text(
+                          'A+',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: size == defaultReadingFontSize
+                        ? null
+                        : () => AppPrefs.setReadingFontSize(
+                            defaultReadingFontSize,
+                          ),
+                    child: const Text('Reset default'),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reportComment(Json m) async {
+    if (busy) return;
+    if (!await _ensureMember('melaporkan komentar') || !mounted) return;
+    final res = await showDialog<({String reason, String note})>(
+      context: context,
+      builder: (_) => const _ReportCommentDialog(),
+    );
+    if (res == null || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await api.reportComment(number(m['id']), res.reason, res.note);
+      if (mounted) _toast('Laporan komentar terkirim');
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> load({bool silent = false, bool trackView = false}) async {
     if (!silent) {
       setState(() {
         loading = true;
@@ -46,7 +170,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     }
     try {
       final res = await Future.wait([
-        api.detail(widget.id),
+        api.detail(widget.id, trackView: trackView),
         api.list('comments', id: widget.id),
       ]);
       if (!mounted) return;
@@ -61,6 +185,9 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
         if (!targetStillExists) replyTo = null;
         loading = false;
         error = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _updateProgress();
       });
     } catch (e) {
       if (!mounted) return;
@@ -449,6 +576,8 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final commentId = number(m['id']);
     final canDelete =
         api.member && number(m['user_id']) == number(api.user?['id']);
+    final canReport =
+        api.member && number(m['user_id']) != number(api.user?['id']);
     final liked = m['liked_by_me'] == true || str(m['liked_by_me']) == '1';
     final likeCount = number(m['like_count']);
     final isLiking = _likingComments.contains(commentId);
@@ -596,6 +725,19 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                             ),
                           ),
                         const Spacer(),
+                        if (canReport)
+                          IconButton(
+                            tooltip: 'Laporkan komentar',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.all(6),
+                            icon: Icon(
+                              Icons.flag_outlined,
+                              size: 18,
+                              color: muted,
+                            ),
+                            onPressed: busy ? null : () => _reportComment(m),
+                          ),
                         if (canDelete) ...[
                           IconButton(
                             tooltip: 'Edit komentar',
@@ -660,6 +802,9 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final isDisliked = reaction == 'dislike';
     final saved = a['bookmarked'] == true;
     final grouped = groupComments(comments);
+    final related = ((a['related'] as List?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
 
     final cardBg = cardColor(context);
     final titleInk = titleColor(context);
@@ -675,26 +820,52 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
         title: const Text('NewsHub.'),
         actions: [
           IconButton(
+            tooltip: 'Ukuran teks',
+            icon: const Icon(Icons.text_fields_rounded),
+            onPressed: _showFontSizeSheet,
+          ),
+          IconButton(
             tooltip: 'Bagikan berita',
             icon: const Icon(Icons.share_outlined),
             onPressed: () => showShareSheet(context, a),
           ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(3),
+          child: ValueListenableBuilder<double>(
+            valueListenable: _readProgress,
+            builder: (_, val, _) => LinearProgressIndicator(
+              value: val,
+              minHeight: 3,
+              backgroundColor: softBg.withValues(alpha: 0.45),
+              valueColor: AlwaysStoppedAnimation(primaryActionColor(context)),
+            ),
+          ),
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: () => load(silent: true),
         child: ListView(
+          controller: _scrollCtrl,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(20),
           children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: ReadBadge(newsId: widget.id),
+            Container(
+              key: _bodyKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: ReadBadge(newsId: widget.id),
+                    ),
+                  ),
+                  ArticleBody(a),
+                ],
               ),
             ),
-            ArticleBody(a),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -900,11 +1071,112 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                 ],
               );
             }),
+            if (related.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              const Divider(),
+              const SizedBox(height: 8),
+              Text(
+                'Berita terkait',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: titleInk,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...related.map(
+                (r) => NewsCard(
+                  r,
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          InteractiveDetail(number(r['id']), login: widget.login),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+}
+
+class _ReportCommentDialog extends StatefulWidget {
+  const _ReportCommentDialog();
+  @override
+  State<_ReportCommentDialog> createState() => _ReportCommentDialogState();
+}
+
+class _ReportCommentDialogState extends State<_ReportCommentDialog> {
+  static const _reasons = [
+    'Spam',
+    'Ujaran kebencian',
+    'Menyesatkan',
+    'Tidak pantas',
+    'Lainnya',
+  ];
+  final _noteCtrl = TextEditingController();
+  String _selected = _reasons.first;
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Laporkan komentar'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Pilih alasan pelaporan:',
+            style: TextStyle(color: mutedColor(context), fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _reasons
+                .map(
+                  (r) => ChoiceChip(
+                    label: Text(r),
+                    selected: _selected == r,
+                    onSelected: (_) => setState(() => _selected = r),
+                  ),
+                )
+                .toList(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _noteCtrl,
+            maxLength: 300,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: 'Catatan (opsional)'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(
+          context,
+          (reason: _selected, note: _noteCtrl.text.trim()),
+        ),
+        child: const Text('Kirim'),
+      ),
+    ],
+  );
 }
 
 class NotificationsPage extends StatefulWidget {
@@ -918,6 +1190,7 @@ class NotificationsPage extends StatefulWidget {
 class _NotificationsPageState extends State<NotificationsPage> {
   late Future<({List<Json> items, int unreadCount})> future;
   bool busy = false;
+  String _filter = 'all';
 
   @override
   void initState() {
@@ -974,6 +1247,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
       final data = s.data;
       final items = data?.items ?? const <Json>[];
       final unread = data?.unreadCount ?? 0;
+      final filtered = items.where((n) {
+        final t = str(n['type']);
+        if (_filter == 'interaction') return t == 'reply' || t == 'comment_like';
+        if (_filter == 'news') return t == 'new_article' || t == 'breaking';
+        return true;
+      }).toList();
 
       return Scaffold(
         appBar: AppBar(
@@ -1026,7 +1305,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Balasan dan like pada komentar Anda akan muncul di sini.',
+                              'Balasan, like komentar, dan info berita pilihan akan muncul di sini.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: mutedColor(context)),
                             ),
@@ -1037,81 +1316,128 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   ],
                 ),
               )
-            : RefreshIndicator(
-                onRefresh: refresh,
-                child: ListView.builder(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
-                  itemCount: items.length,
-                  itemBuilder: (c, i) {
-                    final n = items[i];
-                    final isRead =
-                        n['is_read'] == true || str(n['is_read']) == '1';
-                    final isReply = str(n['type']) == 'reply';
-                    final accent = accentColor(context);
-
-                    return Card(
-                      color: isRead
-                          ? cardColor(context)
-                          : softColor(context).withValues(alpha: 0.72),
-                      elevation: isRead ? 0.5 : 0,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: isRead
-                            ? BorderSide.none
-                            : BorderSide(color: borderColor(context)),
-                      ),
-                      child: ListTile(
-                        onTap: () => openNotification(n),
-                        leading: CircleAvatar(
-                          backgroundColor: isRead
-                              ? softColor(context)
-                              : accent.withValues(alpha: 0.2),
-                          foregroundColor: accent,
-                          child: Icon(
-                            isReply
-                                ? Icons.reply_rounded
-                                : Icons.thumb_up_alt_rounded,
-                            size: 20,
-                          ),
-                        ),
-                        title: Text(
-                          str(n['message']),
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: isRead
-                                ? FontWeight.w500
-                                : FontWeight.w700,
-                            color: titleColor(context),
-                          ),
-                        ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            '${str(n['article_title'])} • ${formatTime(str(n['created_at']))}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: mutedColor(context),
+            : Column(
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+                    child: Row(
+                      children: [
+                        for (final entry in const [
+                          ('all', 'Semua'),
+                          ('interaction', 'Interaksi'),
+                          ('news', 'Berita'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(entry.$2),
+                              selected: _filter == entry.$1,
+                              onSelected: (_) =>
+                                  setState(() => _filter = entry.$1),
                             ),
                           ),
-                        ),
-                        trailing: !isRead
-                            ? Container(
-                                width: 9,
-                                height: 9,
-                                decoration: BoxDecoration(
-                                  color: accent,
-                                  shape: BoxShape.circle,
-                                ),
-                              )
-                            : null,
-                      ),
-                    );
-                  },
-                ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Belum ada notifikasi pada kategori ini.',
+                              style: TextStyle(color: mutedColor(context)),
+                            ),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: refresh,
+                            child: ListView.builder(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                              itemCount: filtered.length,
+                              itemBuilder: (c, i) {
+                                final n = filtered[i];
+                                final isRead =
+                                    n['is_read'] == true ||
+                                    str(n['is_read']) == '1';
+                                final type = str(n['type']);
+                                final isBreaking = type == 'breaking';
+                                final accent = isBreaking
+                                    ? const Color(0xFFDC2626)
+                                    : accentColor(context);
+                                final icon = switch (type) {
+                                  'reply' => Icons.reply_rounded,
+                                  'comment_like' => Icons.thumb_up_alt_rounded,
+                                  'breaking' => Icons.bolt_rounded,
+                                  _ => Icons.article_outlined,
+                                };
+
+                                return Card(
+                                  color: isRead
+                                      ? cardColor(context)
+                                      : softColor(context)
+                                            .withValues(alpha: 0.72),
+                                  elevation: isRead ? 0.5 : 0,
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    side: isRead
+                                        ? BorderSide.none
+                                        : BorderSide(
+                                            color: isBreaking
+                                                ? const Color(0x66DC2626)
+                                                : borderColor(context),
+                                          ),
+                                  ),
+                                  child: ListTile(
+                                    onTap: () => openNotification(n),
+                                    leading: CircleAvatar(
+                                      backgroundColor: isRead
+                                          ? (isBreaking
+                                                ? const Color(0x1ADC2626)
+                                                : softColor(context))
+                                          : accent.withValues(alpha: 0.2),
+                                      foregroundColor: accent,
+                                      child: Icon(icon, size: 20),
+                                    ),
+                                    title: Text(
+                                      str(n['message']),
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: isRead
+                                            ? FontWeight.w500
+                                            : FontWeight.w700,
+                                        color: titleColor(context),
+                                      ),
+                                    ),
+                                    subtitle: Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        '${str(n['article_title'])} • ${formatTime(str(n['created_at']))}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: mutedColor(context),
+                                        ),
+                                      ),
+                                    ),
+                                    trailing: !isRead
+                                        ? Container(
+                                            width: 9,
+                                            height: 9,
+                                            decoration: BoxDecoration(
+                                              color: accent,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                  ),
+                ],
               ),
       );
     },

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'read_tracker.dart';
+import 'prefs.dart';
 
 typedef OpenArticle = Future<void> Function(BuildContext context, int id);
 
@@ -22,8 +23,10 @@ class ReaderPage extends StatefulWidget {
 
 class _ReaderPageState extends State<ReaderPage> {
   static const _articlesPerPage = 5;
+  static const _forYouLabel = 'Untuk Kamu';
   static const _sortLabels = {
     'latest': 'Terbaru',
+    'popular': 'Terpopuler',
     'likes': 'Like terbanyak',
     'comments': 'Komentar terbanyak',
     'oldest': 'Terlama',
@@ -31,21 +34,50 @@ class _ReaderPageState extends State<ReaderPage> {
 
   late Future<List<List<Json>>> future;
   final searchCtrl = TextEditingController();
+  final searchFocus = FocusNode();
   final _scrollCtrl = ScrollController();
   String search = '', category = 'Semua', sortBy = 'latest';
   int _page = 1;
+  bool _categoryPicked = false;
+  List<String> _searchHistory = const [];
 
   @override
   void initState() {
     super.initState();
+    _searchHistory = SearchHistoryPrefs.items;
+    searchFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
     reload();
   }
 
   @override
   void dispose() {
     searchCtrl.dispose();
+    searchFocus.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveSearch(String raw) async {
+    final next = await SearchHistoryPrefs.add(raw);
+    if (mounted) setState(() => _searchHistory = next);
+  }
+
+  List<String> _trendingTopics(List<Json> all) {
+    final scores = <String, int>{};
+    for (final a in all) {
+      final cat = str(a['category']).trim();
+      if (cat.isEmpty) continue;
+      final score =
+          number(a['views']) +
+          number(a['likes']) * 2 +
+          number(a['comment_count']) * 2;
+      scores[cat] = (scores[cat] ?? 0) + (score > 0 ? score : 1);
+    }
+    final entries = scores.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return entries.take(4).map((e) => e.key).toList();
   }
 
   void _goToPage(int page) {
@@ -79,285 +111,444 @@ class _ReaderPageState extends State<ReaderPage> {
     setState(() {
       search = '';
       category = 'Semua';
+      _categoryPicked = true;
       sortBy = 'latest';
       _page = 1;
     });
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<List<Json>>>(
-    future: future,
-    builder: (c, s) {
-      if (s.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (s.hasError) return LoadError(s.error!, () => setState(reload));
-
-      final all = s.data![0], cats = s.data![1];
-      final names = ['Semua', ...cats.map((e) => str(e['name']))];
-      final chosen = names.contains(category) ? category : 'Semua';
-      final query = search.trim().toLowerCase();
-
-      final rows = all
-          .where(
-            (a) =>
-                (chosen == 'Semua' || a['category'] == chosen) &&
-                (query.isEmpty ||
-                    '${a['title']} ${a['content']}'.toLowerCase().contains(
-                      query,
-                    )) &&
-                (sortBy != 'likes' || number(a['likes']) > 0) &&
-                (sortBy != 'comments' || number(a['comment_count']) > 0),
-          )
-          .toList();
-
-      rows.sort((a, b) {
-        if (sortBy == 'likes') {
-          final cmp = number(b['likes']).compareTo(number(a['likes']));
-          if (cmp != 0) return cmp;
-        } else if (sortBy == 'comments') {
-          final cmp = number(b['comment_count']).compareTo(
-            number(a['comment_count']),
-          );
-          if (cmp != 0) return cmp;
-        } else if (sortBy == 'oldest') {
-          final byDate = str(a['created_at']).compareTo(str(b['created_at']));
-          if (byDate != 0) return byDate;
-          return number(a['id']).compareTo(number(b['id']));
+  Widget build(BuildContext context) => ValueListenableBuilder<Set<int>>(
+    valueListenable: InterestPrefs.favoriteIds,
+    builder: (context, favIds, _) => FutureBuilder<List<List<Json>>>(
+      future: future,
+      builder: (c, s) {
+        if (s.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
         }
-        final byDate = str(b['created_at']).compareTo(str(a['created_at']));
-        if (byDate != 0) return byDate;
-        return number(b['id']).compareTo(number(a['id']));
-      });
+        if (s.hasError) return LoadError(s.error!, () => setState(reload));
 
-      final totalPages =
-          rows.isEmpty ? 1 : (rows.length / _articlesPerPage).ceil();
-      final currentPage = _page.clamp(1, totalPages);
-      final startIndex = (currentPage - 1) * _articlesPerPage;
-      final endIndex = (startIndex + _articlesPerPage).clamp(0, rows.length);
-      final visibleRows =
-          rows.isEmpty ? const <Json>[] : rows.sublist(startIndex, endIndex);
+        final all = s.data![0], cats = s.data![1];
+        final validCatIds = cats.map((e) => number(e['id'])).toSet();
+        final activeFavIds = !widget.saved && api.member
+            ? favIds.where(validCatIds.contains).toSet()
+            : <int>{};
+        final hasForYou = activeFavIds.isNotEmpty;
+        final names = [
+          if (hasForYou) _forYouLabel,
+          'Semua',
+          ...cats.map((e) => str(e['name'])),
+        ];
+        final effectiveCat = !_categoryPicked && !widget.explore && !widget.saved
+            ? (hasForYou ? _forYouLabel : 'Semua')
+            : category;
+        final chosen = names.contains(effectiveCat) ? effectiveCat : 'Semua';
+        final query = search.trim().toLowerCase();
 
-      final isFiltered = query.isNotEmpty || chosen != 'Semua';
-      final showTopStory =
-          visibleRows.isNotEmpty &&
-          currentPage == 1 &&
-          !widget.explore &&
-          !widget.saved &&
-          !isFiltered &&
-          sortBy == 'latest';
+        final rows = all
+            .where(
+              (a) =>
+                  (chosen == 'Semua' ||
+                      (chosen == _forYouLabel
+                          ? activeFavIds.contains(number(a['category_id']))
+                          : a['category'] == chosen)) &&
+                  (query.isEmpty ||
+                      '${a['title']} ${a['content']}'.toLowerCase().contains(
+                        query,
+                      )) &&
+                  (sortBy != 'likes' || number(a['likes']) > 0) &&
+                  (sortBy != 'comments' || number(a['comment_count']) > 0),
+            )
+            .toList();
 
-      return RefreshIndicator(
-        onRefresh: refresh,
-        child: ListView(
-          controller: _scrollCtrl,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
-          children: [
-            Text(
-              widget.saved
-                  ? 'Koleksi Anda'
-                  : widget.explore
-                  ? 'Eksplorasi berita'
-                  : 'Wawasan hari ini',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w900,
-                color: titleColor(context),
+        int popularity(Json a) =>
+            number(a['views']) +
+            number(a['likes']) * 2 +
+            number(a['comment_count']) * 2;
+
+        rows.sort((a, b) {
+          if (sortBy == 'popular') {
+            final cmp = popularity(b).compareTo(popularity(a));
+            if (cmp != 0) return cmp;
+          } else if (sortBy == 'likes') {
+            final cmp = number(b['likes']).compareTo(number(a['likes']));
+            if (cmp != 0) return cmp;
+          } else if (sortBy == 'comments') {
+            final cmp = number(b['comment_count']).compareTo(
+              number(a['comment_count']),
+            );
+            if (cmp != 0) return cmp;
+          } else if (sortBy == 'oldest') {
+            final byDate = str(a['created_at']).compareTo(str(b['created_at']));
+            if (byDate != 0) return byDate;
+            return number(a['id']).compareTo(number(b['id']));
+          }
+          final byDate = str(b['created_at']).compareTo(str(a['created_at']));
+          if (byDate != 0) return byDate;
+          return number(b['id']).compareTo(number(a['id']));
+        });
+
+        final totalPages =
+            rows.isEmpty ? 1 : (rows.length / _articlesPerPage).ceil();
+        final currentPage = _page.clamp(1, totalPages);
+        final startIndex = (currentPage - 1) * _articlesPerPage;
+        final endIndex = (startIndex + _articlesPerPage).clamp(0, rows.length);
+        final visibleRows =
+            rows.isEmpty ? const <Json>[] : rows.sublist(startIndex, endIndex);
+
+        final isFiltered =
+            query.isNotEmpty || (chosen != 'Semua' && chosen != _forYouLabel);
+        final showTopStory =
+            visibleRows.isNotEmpty &&
+            currentPage == 1 &&
+            !widget.explore &&
+            !widget.saved &&
+            !isFiltered &&
+            sortBy == 'latest';
+        final trending = !widget.saved ? _trendingTopics(all) : const <String>[];
+        final showSearchPanel =
+            !widget.saved &&
+            searchFocus.hasFocus &&
+            (_searchHistory.isNotEmpty || trending.isNotEmpty);
+
+        return RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView(
+            controller: _scrollCtrl,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
+            children: [
+              Text(
+                widget.saved
+                    ? 'Koleksi Anda'
+                    : widget.explore
+                    ? 'Eksplorasi berita'
+                    : 'Wawasan hari ini',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  color: titleColor(context),
+                ),
               ),
-            ),
-            Text(
-              widget.saved
-                  ? 'Baca kembali berita pilihan Anda.'
-                  : 'Temukan perspektif baru setiap hari.',
-              style: TextStyle(color: mutedColor(context)),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: searchCtrl,
-              onChanged: (v) => setState(() {
-                search = v;
-                _page = 1;
-              }),
-              decoration: InputDecoration(
-                hintText: widget.saved
-                    ? 'Cari di berita tersimpan...'
-                    : 'Cari berita...',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: search.isNotEmpty
-                    ? IconButton(
-                        tooltip: 'Hapus pencarian',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () {
-                          searchCtrl.clear();
-                          setState(() {
-                            search = '';
-                            _page = 1;
-                          });
-                        },
-                      )
-                    : null,
+              Text(
+                widget.saved
+                    ? 'Baca kembali berita pilihan Anda.'
+                    : 'Temukan perspektif baru setiap hari.',
+                style: TextStyle(color: mutedColor(context)),
               ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: names
-                    .map(
-                      (n) => Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(n),
-                          selected: chosen == n,
-                          onSelected: (_) => setState(() {
-                            category = n;
-                            _page = 1;
-                          }),
-                        ),
-                      ),
-                    )
-                    .toList(),
+              const SizedBox(height: 16),
+              TextField(
+                controller: searchCtrl,
+                focusNode: searchFocus,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (v) {
+                  _saveSearch(v);
+                  searchFocus.unfocus();
+                },
+                onChanged: (v) => setState(() {
+                  search = v;
+                  _page = 1;
+                }),
+                decoration: InputDecoration(
+                  hintText: widget.saved
+                      ? 'Cari di berita tersimpan...'
+                      : 'Cari berita...',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: search.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Hapus pencarian',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () {
+                            searchCtrl.clear();
+                            setState(() {
+                              search = '';
+                              _page = 1;
+                            });
+                          },
+                        )
+                      : null,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                PopupMenuButton<String>(
-                  initialValue: sortBy,
-                  color: Colors.white,
-                  shape: RoundedRectangleBorder(
+              if (showSearchPanel)
+                Container(
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: cardColor(context),
                     borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: borderColor(context)),
                   ),
-                  onSelected: (v) => setState(() {
-                    sortBy = v;
-                    _page = 1;
-                  }),
-                  itemBuilder: (_) => _sortLabels.entries
-                      .map(
-                        (e) => PopupMenuItem<String>(
-                          value: e.key,
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.check_rounded,
-                                size: 17,
-                                color: sortBy == e.key
-                                    ? primaryActionColor(context)
-                                    : Colors.transparent,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                e.value,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_searchHistory.isNotEmpty) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Pencarian terakhir',
                                 style: TextStyle(
-                                  color: sortBy == e.key
-                                      ? primaryActionColor(context)
-                                      : titleColor(context),
-                                  fontWeight: sortBy == e.key
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: mutedColor(context),
                                 ),
                               ),
-                            ],
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 0,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () async {
+                                await SearchHistoryPrefs.clear();
+                                if (mounted) {
+                                  setState(() => _searchHistory = const []);
+                                }
+                              },
+                              child: const Text(
+                                'Hapus',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: _searchHistory
+                              .map(
+                                (kw) => InputChip(
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(Icons.history, size: 15),
+                                  label: Text(kw),
+                                  onPressed: () {
+                                    searchCtrl.text = kw;
+                                    setState(() {
+                                      search = kw;
+                                      _page = 1;
+                                    });
+                                    _saveSearch(kw);
+                                    searchFocus.unfocus();
+                                  },
+                                  onDeleted: () async {
+                                    final next =
+                                        await SearchHistoryPrefs.remove(kw);
+                                    if (mounted) {
+                                      setState(() => _searchHistory = next);
+                                    }
+                                  },
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
+                      if (_searchHistory.isNotEmpty && trending.isNotEmpty)
+                        const SizedBox(height: 10),
+                      if (trending.isNotEmpty) ...[
+                        Text(
+                          'Topik tren',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: mutedColor(context),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: trending
+                              .map(
+                                (t) => ActionChip(
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: Icon(
+                                    Icons.trending_up_rounded,
+                                    size: 15,
+                                    color: accentColor(context),
+                                  ),
+                                  label: Text(t),
+                                  onPressed: () {
+                                    setState(() {
+                                      category = t;
+                                      _categoryPicked = true;
+                                      _page = 1;
+                                    });
+                                    searchFocus.unfocus();
+                                  },
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: names
+                      .map(
+                        (n) => Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(n),
+                            selected: chosen == n,
+                            onSelected: (_) => setState(() {
+                              category = n;
+                              _categoryPicked = true;
+                              _page = 1;
+                            }),
                           ),
                         ),
                       )
                       .toList(),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  PopupMenuButton<String>(
+                    initialValue: sortBy,
+                    color: cardColor(context),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    decoration: BoxDecoration(
-                      color: softColor(context),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: borderColor(context)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.sort_rounded,
-                          size: 16,
-                          color: primaryActionColor(context),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _sortLabels[sortBy] ?? 'Terbaru',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                    onSelected: (v) => setState(() {
+                      sortBy = v;
+                      _page = 1;
+                    }),
+                    itemBuilder: (_) => _sortLabels.entries
+                        .map(
+                          (e) => PopupMenuItem<String>(
+                            value: e.key,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.check_rounded,
+                                  size: 17,
+                                  color: sortBy == e.key
+                                      ? primaryActionColor(context)
+                                      : Colors.transparent,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  e.value,
+                                  style: TextStyle(
+                                    color: sortBy == e.key
+                                        ? primaryActionColor(context)
+                                        : titleColor(context),
+                                    fontWeight: sortBy == e.key
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: softColor(context),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: borderColor(context)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.sort_rounded,
+                            size: 16,
                             color: primaryActionColor(context),
                           ),
-                        ),
-                        const SizedBox(width: 2),
-                        Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 18,
-                          color: primaryActionColor(context),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Text(
+                            _sortLabels[sortBy] ?? 'Terbaru',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: primaryActionColor(context),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: primaryActionColor(context),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  '${rows.length} berita',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: mutedColor(context),
+                  const Spacer(),
+                  Text(
+                    '${rows.length} berita',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: mutedColor(context),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            if (rows.isEmpty) _buildEmptyState(all.isEmpty, isFiltered, chosen),
-            if (showTopStory) ...[
-              Text(
-                'TOP STORY',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 2,
-                  color: accentColor(context),
-                ),
-              ),
-              const SizedBox(height: 6),
-              NewsCard(
-                visibleRows.first,
-                () => open(visibleRows.first),
-                featured: true,
+                ],
               ),
               const SizedBox(height: 14),
-              Text(
-                'Berita lainnya',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: titleColor(context),
+              if (rows.isEmpty) _buildEmptyState(all.isEmpty, isFiltered, chosen),
+              if (showTopStory) ...[
+                Text(
+                  chosen == _forYouLabel ? 'UNTUK KAMU' : 'TOP STORY',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 2,
+                    color: accentColor(context),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
+                const SizedBox(height: 6),
+                NewsCard(
+                  visibleRows.first,
+                  () => open(visibleRows.first),
+                  featured: true,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Berita lainnya',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: titleColor(context),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              ...visibleRows
+                  .skip(showTopStory ? 1 : 0)
+                  .map((a) => NewsCard(a, () => open(a))),
+              if (rows.isNotEmpty)
+                PaginationBar(
+                  currentPage: currentPage,
+                  totalPages: totalPages,
+                  startIndex: startIndex,
+                  endIndex: endIndex,
+                  totalItems: rows.length,
+                  itemLabel: 'berita',
+                  pinned: false,
+                  onPageChanged: _goToPage,
+                ),
             ],
-            ...visibleRows
-                .skip(showTopStory ? 1 : 0)
-                .map((a) => NewsCard(a, () => open(a))),
-            if (rows.isNotEmpty)
-              PaginationBar(
-                currentPage: currentPage,
-                totalPages: totalPages,
-                startIndex: startIndex,
-                endIndex: endIndex,
-                totalItems: rows.length,
-                itemLabel: 'berita',
-                pinned: false,
-                onPageChanged: _goToPage,
-              ),
-          ],
-        ),
-      );
-    },
+          ),
+        );
+      },
+    ),
   );
 
   Widget _buildEmptyState(bool noSourceData, bool isFiltered, String chosen) {
@@ -420,7 +611,10 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Future<void> open(Json a) async {
-    ReadTracker.markAsRead(number(a['id']));
+    if (search.trim().isNotEmpty && !widget.saved) {
+      await _saveSearch(search);
+    }
+    if (!mounted) return;
     await widget.openArticle(context, number(a['id']));
     if (mounted) await refresh();
   }
@@ -521,7 +715,6 @@ class _BasicDetailState extends State<BasicDetail> {
   @override
   void initState() {
     super.initState();
-    ReadTracker.markAsRead(widget.id);
     reload();
   }
 
@@ -685,51 +878,71 @@ class _BasicDetailState extends State<BasicDetail> {
 
 class ArticleBody extends StatelessWidget {
   final Json a;
-  const ArticleBody(this.a, {super.key});
+  final double? fontSize;
+  const ArticleBody(this.a, {super.key, this.fontSize});
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: softColor(context),
-          borderRadius: BorderRadius.circular(999),
+  Widget build(BuildContext context) {
+    final content = str(a['content']);
+    final views = number(a['views']);
+    final meta = [
+      str(a['author']),
+      formatDateTime(str(a['created_at'])),
+      '${estimateReadMinutes(content)} menit baca',
+      if (views > 0) '$views dibaca',
+    ].where((s) => s.trim().isNotEmpty).join(' • ');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: softColor(context),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                str(a['category']).toUpperCase(),
+                style: TextStyle(
+                  color: accentColor(context),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ),
+            if (isBreakingArticle(a)) breakingBadge(),
+          ],
         ),
-        child: Text(
-          str(a['category']).toUpperCase(),
+        const SizedBox(height: 12),
+        Text(
+          str(a['title']),
           style: TextStyle(
-            color: accentColor(context),
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.2,
+            fontSize: 28,
+            fontWeight: FontWeight.w900,
+            color: titleColor(context),
+            height: 1.18,
           ),
         ),
-      ),
-      const SizedBox(height: 12),
-      Text(
-        str(a['title']),
-        style: TextStyle(
-          fontSize: 28,
-          fontWeight: FontWeight.w900,
-          color: titleColor(context),
-          height: 1.18,
+        const SizedBox(height: 12),
+        Text(meta, style: TextStyle(color: mutedColor(context), fontSize: 13)),
+        const SizedBox(height: 18),
+        NewsCarousel(articleImages(a), height: 220),
+        const SizedBox(height: 20),
+        ValueListenableBuilder<double>(
+          valueListenable: readingFontSizeNotifier,
+          builder: (_, prefSize, _) => Text(
+            content,
+            style: TextStyle(fontSize: fontSize ?? prefSize, height: 1.7),
+          ),
         ),
-      ),
-      const SizedBox(height: 12),
-      Text(
-        '${a['author']} • ${formatDateTime(str(a['created_at']))}',
-        style: TextStyle(color: mutedColor(context), fontSize: 13),
-      ),
-      const SizedBox(height: 18),
-      NewsCarousel(articleImages(a), height: 220),
-      const SizedBox(height: 20),
-      Text(
-        str(a['content']),
-        style: const TextStyle(fontSize: 16.5, height: 1.7),
-      ),
-      const SizedBox(height: 22),
-    ],
-  );
+        const SizedBox(height: 22),
+      ],
+    );
+  }
 }

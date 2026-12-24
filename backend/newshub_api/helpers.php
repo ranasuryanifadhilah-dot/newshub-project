@@ -59,6 +59,8 @@ function attachArticleImages(PDO $db,array $rows): array {
             $imgs=[trim($r['image_url'])];
         }
         $r['images']=$imgs;
+        $r['views']=(int)($r['views']??0);
+        $r['is_breaking']=(bool)($r['is_breaking']??false);
     }
     unset($r);
     return $rows;
@@ -103,5 +105,40 @@ function articleFields(PDO $db,array $b): array {
         }
     }
     if(count($images)>10) reply(422,['message'=>'Maksimal 10 gambar per berita']);
-    return [$cat,$title,$content,$images[0]??null,$images];
+    $isBreaking=!empty($b['is_breaking'])?1:0;
+    return [$cat,$title,$content,$images[0]??null,$images,$isBreaking];
+}
+function parseCategoryIds(PDO $db,mixed $raw): array {
+    if(!is_array($raw)) return [];
+    $ids=[];
+    foreach($raw as $item) {
+        if(is_int($item) || (is_string($item) && ctype_digit($item))) {
+            $val=(int)$item;
+            if($val>0) $ids[$val]=$val;
+        }
+    }
+    if(!$ids) return [];
+    $list=array_values($ids);
+    $placeholders=implode(',',array_fill(0,count($list),'?'));
+    return array_map('intval',query($db,"SELECT id FROM categories WHERE id IN ($placeholders)",$list)->fetchAll(PDO::FETCH_COLUMN));
+}
+function notifyMembersForArticle(PDO $db,int $actorId,int $articleId,int $categoryId,string $title,bool $isBreaking): void {
+    $rows=query(
+        $db,
+        "SELECT u.id,COALESCE(p.breaking_enabled,1) AS breaking_enabled,p.category_ids
+         FROM users u LEFT JOIN user_notification_prefs p ON p.user_id=u.id
+         WHERE u.role='member' AND u.id<>?",
+        [$actorId]
+    )->fetchAll();
+    if(!$rows) return;
+    $ins=$db->prepare('INSERT INTO notifications(user_id,actor_id,article_id,comment_id,type,message) VALUES(?,?,?,NULL,?,?)');
+    foreach($rows as $row) {
+        $cats=is_string($row['category_ids']??null)?json_decode($row['category_ids'],true):[];
+        $cats=is_array($cats)?array_map('intval',$cats):[];
+        if($isBreaking && (bool)$row['breaking_enabled']) {
+            $ins->execute([(int)$row['id'],$actorId,$articleId,'breaking',mb_strimwidth('Breaking News: '.$title,0,255,'...')]);
+        } elseif(in_array($categoryId,$cats,true)) {
+            $ins->execute([(int)$row['id'],$actorId,$articleId,'new_article',mb_strimwidth('Berita baru: '.$title,0,255,'...')]);
+        }
+    }
 }

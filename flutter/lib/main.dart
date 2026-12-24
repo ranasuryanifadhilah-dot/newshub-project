@@ -10,11 +10,13 @@ import 'auth.dart';
 import 'admin.dart';
 import 'member.dart';
 import 'read_tracker.dart';
+import 'prefs.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadThemeMode();
   await ReadTracker.init();
+  await AppPrefs.init();
   runApp(const NewsHub());
 }
 
@@ -84,6 +86,7 @@ class _HubState extends State<Hub> {
 
   Future<void> _initSession() async {
     await api.restoreSession();
+    InterestPrefs.syncCurrentUser();
     if (api.member) {
       await _refreshUnread();
     }
@@ -91,6 +94,7 @@ class _HubState extends State<Hub> {
   }
 
   void changed() {
+    InterestPrefs.syncCurrentUser();
     if (mounted) setState(() => tab = 0);
     _refreshUnread();
   }
@@ -102,13 +106,20 @@ class _HubState extends State<Hub> {
     );
     if (ok == true) {
       changed();
+      if (mounted && api.member && !InterestPrefs.isDone()) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const OnboardingTopicsPage(isOnboarding: true),
+          ),
+        );
+      }
       return true;
     }
     return false;
   }
 
   Future<void> openArticle(BuildContext c, int id) async {
-    ReadTracker.markAsRead(id);
     await Navigator.push(
       c,
       MaterialPageRoute(builder: (_) => InteractiveDetail(id, login: login)),

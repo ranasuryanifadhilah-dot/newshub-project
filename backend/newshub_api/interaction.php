@@ -123,18 +123,67 @@ if($action==='comment_likes' && ($method==='PUT' || $method==='DELETE')) {
     query($db,"DELETE FROM notifications WHERE actor_id=? AND comment_id=? AND type='comment_like' AND is_read=0",[$u['id'],$id]);
     reply(200,['message'=>'Like komentar dibatalkan']);
 }
+if($action==='comment_reports' && $method==='POST') {
+    $u=requireRole($db,'member');
+    if($id<1) reply(422,['message'=>'ID komentar wajib']);
+    $c=query($db,'SELECT id,user_id FROM comments WHERE id=?',[$id])->fetch();
+    if(!$c) reply(404,['message'=>'Komentar tidak ditemukan']);
+    if((int)$c['user_id']===(int)$u['id']) reply(422,['message'=>'Tidak dapat melaporkan komentar Anda sendiri']);
+    $b=input(); $reason=field($b,'reason'); $note=field($b,'note');
+    if(mb_strlen($reason)<2 || mb_strlen($reason)>60 || mb_strlen($note)>300) {
+        reply(422,['message'=>'Alasan 2–60 karakter dan catatan maksimal 300 karakter']);
+    }
+    try {
+        query($db,'INSERT INTO comment_reports(comment_id,reporter_id,reason,note) VALUES(?,?,?,?)',[$id,$u['id'],$reason,$note]);
+    } catch(PDOException $e) {
+        if(($e->errorInfo[1]??0)==1062) reply(409,['message'=>'Komentar ini sudah Anda laporkan']);
+        throw $e;
+    }
+    reply(201,['message'=>'Laporan komentar terkirim']);
+}
+if($action==='notification_prefs') {
+    $u=requireRole($db,'member');
+    if($method==='GET') {
+        $row=query($db,'SELECT breaking_enabled,category_ids FROM user_notification_prefs WHERE user_id=?',[$u['id']])->fetch();
+        $cats=$row?json_decode((string)$row['category_ids'],true):[];
+        reply(200,['data'=>[
+            'breaking_enabled'=>$row?(bool)$row['breaking_enabled']:true,
+            'category_ids'=>is_array($cats)?array_values(array_map('intval',$cats)):[],
+        ]]);
+    }
+    if($method==='PUT') {
+        $b=input();
+        $breaking=array_key_exists('breaking_enabled',$b)?(!empty($b['breaking_enabled'])?1:0):1;
+        $cats=parseCategoryIds($db,$b['category_ids']??[]);
+        query(
+            $db,
+            'INSERT INTO user_notification_prefs(user_id,breaking_enabled,category_ids) VALUES(?,?,?)
+             ON DUPLICATE KEY UPDATE breaking_enabled=VALUES(breaking_enabled),category_ids=VALUES(category_ids)',
+            [$u['id'],$breaking,json_encode($cats)]
+        );
+        reply(200,['data'=>['breaking_enabled'=>(bool)$breaking,'category_ids'=>$cats]]);
+    }
+}
 if($action==='notifications') {
     $u=requireRole($db,'member');
     if($method==='GET') {
         $rows=query(
             $db,
-            'SELECT n.*,actor.name AS actor_name,a.title AS article_title
-             FROM notifications n
-             JOIN users actor ON actor.id=n.actor_id
-             JOIN articles a ON a.id=n.article_id
-             WHERE n.user_id=?
-             ORDER BY n.id DESC LIMIT 50',
-            [$u['id']]
+            "(SELECT n.*,actor.name AS actor_name,a.title AS article_title
+              FROM notifications n
+              JOIN users actor ON actor.id=n.actor_id
+              JOIN articles a ON a.id=n.article_id
+              WHERE n.user_id=? AND n.type IN ('reply','comment_like')
+              ORDER BY n.id DESC LIMIT 40)
+             UNION ALL
+             (SELECT n.*,actor.name AS actor_name,a.title AS article_title
+              FROM notifications n
+              JOIN users actor ON actor.id=n.actor_id
+              JOIN articles a ON a.id=n.article_id
+              WHERE n.user_id=? AND n.type IN ('new_article','breaking')
+              ORDER BY n.id DESC LIMIT 40)
+             ORDER BY id DESC",
+            [$u['id'],$u['id']]
         )->fetchAll();
         foreach($rows as &$row) {
             $row['is_read']=(bool)$row['is_read'];
