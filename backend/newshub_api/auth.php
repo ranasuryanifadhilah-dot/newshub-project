@@ -10,8 +10,10 @@ if($action==='register' && $method==='POST') {
 }
 if($action==='login' && $method==='POST') {
     $b=input(); $pw=is_string($b['password']??null)?$b['password']:'';
-    $u=query($db,'SELECT id,name,email,password_hash,role FROM users WHERE email=?',[strtolower(field($b,'email'))])->fetch();
+    $u=query($db,'SELECT id,name,email,password_hash,role,is_active,muted_until FROM users WHERE email=?',[strtolower(field($b,'email'))])->fetch();
     if(!$u || !password_verify($pw,$u['password_hash'])) reply(401,['message'=>'Email atau password salah']);
+    if(!(bool)$u['is_active']) reply(403,['message'=>'Akun Anda dinonaktifkan oleh redaksi']);
+    $u['is_active']=(bool)$u['is_active'];
     $token=bin2hex(random_bytes(32));
     query($db,'INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))',[hash('sha256',$token),$u['id']]);
     unset($u['password_hash']); reply(200,['token'=>$token,'user'=>$u]);

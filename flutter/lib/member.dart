@@ -21,6 +21,7 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
   final _bodyKey = GlobalKey();
   final ValueNotifier<double> _readProgress = ValueNotifier(0);
   final Set<int> _likingComments = {};
+  final Set<int> _revealedReported = {};
   Json? article;
   Json? replyTo;
   List<Json> comments = [];
@@ -145,15 +146,40 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
   Future<void> _reportComment(Json m) async {
     if (busy) return;
     if (!await _ensureMember('melaporkan komentar') || !mounted) return;
+    final alreadyReported =
+        m['reported_by_me'] == true || str(m['reported_by_me']) == '1';
+    if (alreadyReported) {
+      _toast('Kamu sudah melaporkan komentar ini');
+      return;
+    }
     final res = await showDialog<({String reason, String note})>(
       context: context,
       builder: (_) => const _ReportCommentDialog(),
     );
     if (res == null || !mounted) return;
+    final commentId = number(m['id']);
     setState(() => busy = true);
     try {
-      await api.reportComment(number(m['id']), res.reason, res.note);
-      if (mounted) _toast('Laporan komentar terkirim');
+      final resp = await api.reportComment(commentId, res.reason, res.note);
+      if (!mounted) return;
+      final autoHidden = resp['auto_hidden'] == true;
+      setState(() {
+        final idx = comments.indexWhere((c) => number(c['id']) == commentId);
+        if (idx != -1) {
+          comments[idx]['reported_by_me'] = true;
+          if (autoHidden) {
+            comments[idx]['is_hidden'] = true;
+            comments[idx]['status'] = 'hidden';
+            comments[idx]['hidden_reason'] = 'auto';
+          }
+        }
+        _revealedReported.remove(commentId);
+      });
+      _toast(
+        autoHidden
+            ? 'Laporan terkirim. Komentar disembunyikan untuk ditinjau redaksi.'
+            : 'Laporan terkirim. Komentar disembunyikan dari tampilanmu.',
+      );
     } catch (e) {
       if (mounted) notice(context, e);
     } finally {
@@ -574,10 +600,17 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     int replyCount = 0,
   }) {
     final commentId = number(m['id']);
+    final isHidden =
+        m['is_hidden'] == true || str(m['status']) == 'hidden';
+    final hiddenReason = str(m['hidden_reason']);
+    final reportedByMe =
+        m['reported_by_me'] == true || str(m['reported_by_me']) == '1';
     final canDelete =
         api.member && number(m['user_id']) == number(api.user?['id']);
     final canReport =
-        api.member && number(m['user_id']) != number(api.user?['id']);
+        api.member &&
+        !isHidden &&
+        number(m['user_id']) != number(api.user?['id']);
     final liked = m['liked_by_me'] == true || str(m['liked_by_me']) == '1';
     final likeCount = number(m['like_count']);
     final isLiking = _likingComments.contains(commentId);
@@ -586,6 +619,74 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
     final subtle = subtleColor(context);
     final accent = accentColor(context);
     final primaryAct = primaryActionColor(context);
+
+    if (isHidden && !api.admin) {
+      final msg = hiddenReason == 'admin'
+          ? 'Komentar disembunyikan oleh redaksi.'
+          : 'Komentar sedang ditinjau redaksi.';
+      return Container(
+        margin: EdgeInsets.only(top: isReply ? 6 : 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: softColor(context).withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor(context)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.visibility_off_outlined, size: 16, color: muted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                msg,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontStyle: FontStyle.italic,
+                  color: muted,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (reportedByMe && !_revealedReported.contains(commentId) && !api.admin) {
+      return Container(
+        margin: EdgeInsets.only(top: isReply ? 6 : 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: softColor(context).withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor(context)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.flag_rounded, size: 15, color: muted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Komentar disembunyikan karena kamu melaporkannya.',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: muted,
+                ),
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => setState(() => _revealedReported.add(commentId)),
+              child: const Text('Tampilkan', style: TextStyle(fontSize: 11.5)),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Card(
       color: isReply ? paperColor(context) : cardColor(context),
@@ -643,6 +744,20 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                     ],
                   ),
                   const SizedBox(height: 4),
+                  if (isHidden && api.admin)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        hiddenReason == 'auto'
+                            ? 'Disembunyikan otomatis (tinjauan redaksi)'
+                            : 'Disembunyikan oleh redaksi',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFD97706),
+                        ),
+                      ),
+                    ),
                   Text(
                     str(m['comment']),
                     style: const TextStyle(height: 1.4),
@@ -727,14 +842,20 @@ class _InteractiveDetailState extends State<InteractiveDetail> {
                         const Spacer(),
                         if (canReport)
                           IconButton(
-                            tooltip: 'Laporkan komentar',
+                            tooltip: reportedByMe
+                                ? 'Kamu sudah melaporkan komentar ini'
+                                : 'Laporkan komentar',
                             visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(),
                             padding: const EdgeInsets.all(6),
                             icon: Icon(
-                              Icons.flag_outlined,
+                              reportedByMe
+                                  ? Icons.flag_rounded
+                                  : Icons.flag_outlined,
                               size: 18,
-                              color: muted,
+                              color: reportedByMe
+                                  ? const Color(0xFFDC2626)
+                                  : muted,
                             ),
                             onPressed: busy ? null : () => _reportComment(m),
                           ),
@@ -1112,10 +1233,10 @@ class _ReportCommentDialog extends StatefulWidget {
 
 class _ReportCommentDialogState extends State<_ReportCommentDialog> {
   static const _reasons = [
-    'Spam',
-    'Ujaran kebencian',
-    'Menyesatkan',
-    'Tidak pantas',
+    'Spam / Promosi',
+    'Kata Kasar / Pelecehan',
+    'Ujaran Kebencian / SARA',
+    'Informasi Palsu (Hoaks)',
     'Lainnya',
   ];
   final _noteCtrl = TextEditingController();

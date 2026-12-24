@@ -881,12 +881,82 @@ class _ManagePageState extends State<ManagePage> {
     }
   }
 
+  bool _isMuted(Json row, String key) {
+    final dt = DateTime.tryParse(str(row[key]).replaceFirst(' ', 'T'));
+    return dt != null && dt.isAfter(DateTime.now());
+  }
+
   Future<void> _dismissReport(Json rep) async {
     setState(() => busy = true);
     try {
-      await api.updateReportStatus(number(rep['id']), 'dismissed');
+      await api.updateReportStatus(number(rep['comment_id']), 'dismissed');
       if (mounted) {
-        notice(context, 'Laporan diabaikan');
+        notice(context, 'Laporan ditandai aman & komentar dipulihkan');
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _setCommentVisibility(int commentId, bool hide) async {
+    setState(() => busy = true);
+    try {
+      await api.setCommentStatus(commentId, hide ? 'hidden' : 'visible');
+      if (mounted) {
+        notice(
+          context,
+          hide ? 'Komentar disembunyikan' : 'Komentar dipulihkan',
+        );
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _setMemberMute(int userId, String name, int hours) async {
+    setState(() => busy = true);
+    try {
+      await api.updateMemberStatus(userId, muteHours: hours);
+      if (mounted) {
+        notice(
+          context,
+          hours > 0
+              ? '$name dibisukan selama $hours jam'
+              : 'Mute komentar $name dicabut',
+        );
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _setMemberActive(int userId, String name, bool active) async {
+    if (!active) {
+      final ok = await confirm(
+        context,
+        'Nonaktifkan akun?',
+        'Akun "$name" akan dikeluarkan dan tidak bisa login sampai diaktifkan kembali.',
+        confirmLabel: 'Nonaktifkan',
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() => busy = true);
+    try {
+      await api.updateMemberStatus(userId, isActive: active);
+      if (mounted) {
+        notice(
+          context,
+          active ? 'Akun $name diaktifkan' : 'Akun $name dinonaktifkan',
+        );
         setState(reload);
       }
     } catch (e) {
@@ -1093,12 +1163,18 @@ class _ManagePageState extends State<ManagePage> {
                   final filteredReps = query.isEmpty
                       ? _reports
                       : _reports
-                            .where(
-                              (rep) =>
-                                  '${rep['reason']} ${rep['reporter_name']} ${rep['comment_author']} ${rep['article_title']} ${rep['comment_text']} ${rep['note']}'
-                                      .toLowerCase()
-                                      .contains(query),
-                            )
+                            .where((rep) {
+                              final reasonsText = ((rep['reasons'] as List?) ??
+                                      const [])
+                                  .map(
+                                    (e) =>
+                                        '${e['reason']} ${e['reporter_name']} ${e['note']}',
+                                  )
+                                  .join(' ');
+                              return '${rep['comment_author']} ${rep['article_title']} ${rep['comment_text']} $reasonsText'
+                                  .toLowerCase()
+                                  .contains(query);
+                            })
                             .toList();
                   if (filteredReps.isEmpty) {
                     return Center(
@@ -1111,102 +1187,213 @@ class _ManagePageState extends State<ManagePage> {
                     );
                   }
                   return RefreshIndicator(
-                        onRefresh: refresh,
-                        child: ListView.builder(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                          itemCount: filteredReps.length,
-                          itemBuilder: (_, i) {
-                            final rep = filteredReps[i];
-                            final note = str(rep['note']).trim();
-                            return Card(
-                              color: cardColor(context),
-                              elevation: 0.5,
-                              margin: const EdgeInsets.only(bottom: 10),
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                    onRefresh: refresh,
+                    child: ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                      itemCount: filteredReps.length,
+                      itemBuilder: (_, i) {
+                        final rep = filteredReps[i];
+                        final commentId = number(rep['comment_id']);
+                        final authorId = number(rep['comment_user_id']);
+                        final authorName = str(rep['comment_author']);
+                        final count = number(rep['report_count']);
+                        final isHidden =
+                            str(rep['comment_status']) == 'hidden';
+                        final authorActive = rep['author_is_active'] != false;
+                        final authorMuted =
+                            _isMuted(rep, 'author_muted_until');
+                        final reasons = ((rep['reasons'] as List?) ?? const [])
+                            .map((e) => Map<String, dynamic>.from(e as Map))
+                            .toList();
+                        return Card(
+                          color: cardColor(context),
+                          elevation: 0.5,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
                                   children: [
-                                    Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.flag_rounded,
-                                          size: 16,
-                                          color: Color(0xFFDC2626),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            '${str(rep['reason'])} • oleh ${str(rep['reporter_name'])}',
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0x1ADC2626),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.flag_rounded,
+                                            size: 13,
+                                            color: Color(0xFFDC2626),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '$count laporan',
                                             style: const TextStyle(
-                                              fontSize: 12,
+                                              fontSize: 11.5,
                                               fontWeight: FontWeight.w800,
                                               color: Color(0xFFDC2626),
                                             ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      '${str(rep['comment_author'])} • ${str(rep['article_title'])}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: mutedColor(context),
-                                        fontWeight: FontWeight.w600,
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(str(rep['comment_text'])),
-                                    if (note.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        'Catatan: $note',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: mutedColor(context),
-                                          fontStyle: FontStyle.italic,
+                                    if (isHidden) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0x1FD97706),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          str(rep['hidden_reason']) == 'auto'
+                                              ? 'Auto-hide'
+                                              : 'Disembunyikan',
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFFD97706),
+                                          ),
                                         ),
                                       ),
                                     ],
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        TextButton(
-                                          onPressed: busy
-                                              ? null
-                                              : () => _dismissReport(rep),
-                                          child: const Text('Abaikan'),
+                                    if (!authorActive || authorMuted) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        !authorActive ? 'Nonaktif' : 'Mute',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.black54,
                                         ),
-                                        const SizedBox(width: 6),
-                                        FilledButton.tonal(
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor: const Color(
-                                              0x1ADC2626,
-                                            ),
-                                            foregroundColor: const Color(
-                                              0xFFDC2626,
-                                            ),
-                                            minimumSize: const Size(0, 36),
+                                      ),
+                                    ],
+                                    const Spacer(),
+                                    PopupMenuButton<String>(
+                                      enabled: !busy,
+                                      padding: EdgeInsets.zero,
+                                      onSelected: (v) {
+                                        if (v == 'mute') {
+                                          _setMemberMute(
+                                            authorId,
+                                            authorName,
+                                            authorMuted ? 0 : 24,
+                                          );
+                                        } else if (v == 'active') {
+                                          _setMemberActive(
+                                            authorId,
+                                            authorName,
+                                            !authorActive,
+                                          );
+                                        }
+                                      },
+                                      itemBuilder: (_) => [
+                                        PopupMenuItem(
+                                          value: 'mute',
+                                          child: Text(
+                                            authorMuted
+                                                ? 'Buka mute akun'
+                                                : 'Mute komentar 24 jam',
                                           ),
-                                          onPressed: busy
-                                              ? null
-                                              : () => _deleteReportedComment(rep),
-                                          child: const Text('Hapus komentar'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'active',
+                                          child: Text(
+                                            authorActive
+                                                ? 'Nonaktifkan akun'
+                                                : 'Aktifkan akun',
+                                          ),
                                         ),
                                       ],
                                     ),
                                   ],
                                 ),
-                              ),
-                            );
-                          },
-                        ),
-                      );
+                                const SizedBox(height: 6),
+                                Text(
+                                  '$authorName • ${str(rep['article_title'])}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: mutedColor(context),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(str(rep['comment_text'])),
+                                const SizedBox(height: 6),
+                                ...reasons.map((item) {
+                                  final note = str(item['note']).trim();
+                                  return Text(
+                                    '• ${str(item['reason'])} (${str(item['reporter_name'])})${note.isEmpty ? '' : ': "$note"'}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: mutedColor(context),
+                                    ),
+                                  );
+                                }),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  alignment: WrapAlignment.end,
+                                  children: [
+                                    TextButton(
+                                      onPressed: busy
+                                          ? null
+                                          : () => _dismissReport(rep),
+                                      child: const Text('Tandai aman'),
+                                    ),
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(0, 36),
+                                      ),
+                                      onPressed: busy
+                                          ? null
+                                          : () => _setCommentVisibility(
+                                              commentId,
+                                              !isHidden,
+                                            ),
+                                      child: Text(
+                                        isHidden ? 'Pulihkan' : 'Sembunyikan',
+                                      ),
+                                    ),
+                                    FilledButton.tonal(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0x1ADC2626),
+                                        foregroundColor:
+                                            const Color(0xFFDC2626),
+                                        minimumSize: const Size(0, 36),
+                                      ),
+                                      onPressed: busy
+                                          ? null
+                                          : () => _deleteReportedComment(rep),
+                                      child: const Text('Hapus'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
                 })()
               : FutureBuilder<List<Json>>(
             future: future,
@@ -1342,11 +1529,47 @@ class _ManagePageState extends State<ManagePage> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   if (moderation &&
+                                      (row['is_hidden'] == true ||
+                                          str(row['status']) == 'hidden'))
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        'Disembunyikan dari pembaca',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFFD97706),
+                                        ),
+                                      ),
+                                    ),
+                                  if (moderation &&
                                       number(row['report_count']) > 0)
                                     Padding(
                                       padding: const EdgeInsets.only(top: 4),
                                       child: Text(
                                         '${number(row['report_count'])} laporan terbuka',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFFDC2626),
+                                        ),
+                                      ),
+                                    ),
+                                  if (members &&
+                                      (row['is_active'] == false ||
+                                          _isMuted(row, 'muted_until') ||
+                                          number(row['report_count']) > 0))
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        [
+                                          if (row['is_active'] == false)
+                                            'Nonaktif',
+                                          if (_isMuted(row, 'muted_until'))
+                                            'Mute hingga ${formatDateTime(str(row['muted_until']))}',
+                                          if (number(row['report_count']) > 0)
+                                            '${number(row['report_count'])} laporan',
+                                        ].join(' • '),
                                         style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w700,
@@ -1361,6 +1584,23 @@ class _ManagePageState extends State<ManagePage> {
                           onSelected: (v) {
                             if (v == 'edit') {
                               edit(row);
+                            } else if (v == 'toggle_hide') {
+                              final hidden =
+                                  row['is_hidden'] == true ||
+                                  str(row['status']) == 'hidden';
+                              _setCommentVisibility(number(row['id']), !hidden);
+                            } else if (v == 'mute') {
+                              _setMemberMute(
+                                number(row['id']),
+                                str(row['name']),
+                                _isMuted(row, 'muted_until') ? 0 : 24,
+                              );
+                            } else if (v == 'active') {
+                              _setMemberActive(
+                                number(row['id']),
+                                str(row['name']),
+                                row['is_active'] == false,
+                              );
                             } else {
                               remove(row);
                             }
@@ -1371,6 +1611,34 @@ class _ManagePageState extends State<ManagePage> {
                                 value: 'edit',
                                 child: Text('Edit'),
                               ),
+                            if (moderation)
+                              PopupMenuItem(
+                                value: 'toggle_hide',
+                                child: Text(
+                                  (row['is_hidden'] == true ||
+                                          str(row['status']) == 'hidden')
+                                      ? 'Pulihkan'
+                                      : 'Sembunyikan',
+                                ),
+                              ),
+                            if (members) ...[
+                              PopupMenuItem(
+                                value: 'mute',
+                                child: Text(
+                                  _isMuted(row, 'muted_until')
+                                      ? 'Buka mute'
+                                      : 'Mute 24 jam',
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'active',
+                                child: Text(
+                                  row['is_active'] == false
+                                      ? 'Aktifkan akun'
+                                      : 'Nonaktifkan akun',
+                                ),
+                              ),
+                            ],
                             const PopupMenuItem(
                               value: 'delete',
                               child: Text('Hapus'),

@@ -180,23 +180,47 @@ class Api {
     return number(r['unread_count']);
   }
 
-  Future<void> reportComment(int commentId, String reason, String note) async {
-    await request(
-      'POST',
-      'comment_reports',
-      id: commentId,
-      body: {'reason': reason, 'note': note},
-    );
-  }
+  Future<Json> reportComment(int commentId, String reason, String note) async =>
+      request(
+        'POST',
+        'comment_reports',
+        id: commentId,
+        body: {'reason': reason, 'note': note},
+      );
 
   Future<List<Json>> commentReports() => list('comment_reports');
 
-  Future<void> updateReportStatus(int reportId, String status) async {
+  Future<void> updateReportStatus(int commentId, String status) async {
     await request(
       'PUT',
       'comment_reports',
-      id: reportId,
+      id: commentId,
       body: {'status': status},
+    );
+  }
+
+  Future<void> setCommentStatus(int commentId, String status) async {
+    await request(
+      'PUT',
+      'comment_status',
+      id: commentId,
+      body: {'status': status},
+    );
+  }
+
+  Future<void> updateMemberStatus(
+    int userId, {
+    int? muteHours,
+    bool? isActive,
+  }) async {
+    await request(
+      'PUT',
+      'member_status',
+      id: userId,
+      body: {
+        'mute_hours': ?muteHours,
+        'is_active': ?isActive,
+      },
     );
   }
 
