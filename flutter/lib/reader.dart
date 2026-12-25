@@ -23,7 +23,7 @@ class ReaderPage extends StatefulWidget {
 }
 
 class _ReaderPageState extends State<ReaderPage> {
-  static const _articlesPerPage = 5;
+  static const _articlesPerPage = 8;
   static const _forYouLabel = 'Untuk Kamu';
   static const _sortLabels = {
     'latest': 'Terbaru',

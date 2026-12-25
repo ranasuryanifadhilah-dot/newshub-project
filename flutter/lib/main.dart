@@ -147,6 +147,24 @@ class _HubState extends State<Hub> {
     }
   }
 
+  void _openMembers() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: const Text('Member'),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Container(height: 1, color: borderColor(context)),
+            ),
+          ),
+          body: const ManagePage('members'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (booting) {
@@ -175,7 +193,14 @@ class _HubState extends State<Hub> {
     }
 
     if (api.admin) {
-      add(const Dashboard(), Icons.dashboard_outlined, 'Dashboard');
+      add(
+        Dashboard(
+          onNavigateTab: (i) => setState(() => tab = i),
+          onOpenMembers: _openMembers,
+        ),
+        Icons.dashboard_outlined,
+        'Dashboard',
+      );
       add(const ManagePage('articles'), Icons.article_outlined, 'Berita');
       add(const ManagePage('categories'), Icons.tag_outlined, 'Kategori');
       add(const ManagePage('moderation'), Icons.chat_bubble_outline, 'Komentar');
@@ -332,21 +357,7 @@ class _HubState extends State<Hub> {
           if (api.admin)
             IconButton(
               tooltip: 'Kelola member',
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => Scaffold(
-                    appBar: AppBar(
-                      title: const Text('Member'),
-                      bottom: PreferredSize(
-                        preferredSize: const Size.fromHeight(1),
-                        child: Container(height: 1, color: borderColor(context)),
-                      ),
-                    ),
-                    body: const ManagePage('members'),
-                  ),
-                ),
-              ),
+              onPressed: _openMembers,
               icon: const Icon(Icons.people_outline, size: 22),
             ),
           const SizedBox(width: 6),

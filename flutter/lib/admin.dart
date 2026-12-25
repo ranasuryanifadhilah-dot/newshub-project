@@ -7,7 +7,9 @@ import 'reader.dart';
 import 'ui.dart';
 
 class Dashboard extends StatefulWidget {
-  const Dashboard({super.key});
+  final ValueChanged<int>? onNavigateTab;
+  final VoidCallback? onOpenMembers;
+  const Dashboard({super.key, this.onNavigateTab, this.onOpenMembers});
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -70,14 +72,19 @@ class _DashboardState extends State<Dashboard> {
       final articles = s.data![1] as List<Json>;
       final data = Map<String, dynamic>.from(statsResp['data'] as Map);
 
-      const keys = ['articles', 'categories', 'members', 'comments', 'reactions'];
-      const labels = ['Berita', 'Kategori', 'Member', 'Komentar', 'Reaksi'];
+      const keys = ['articles', 'categories', 'members', 'comments'];
+      const labels = ['Berita', 'Kategori', 'Member', 'Komentar'];
       const icons = [
         Icons.article_outlined,
         Icons.tag_outlined,
         Icons.people_outline,
         Icons.chat_bubble_outline,
-        Icons.thumb_up_alt_outlined,
+      ];
+      final taps = <VoidCallback?>[
+        widget.onNavigateTab == null ? null : () => widget.onNavigateTab!(1),
+        widget.onNavigateTab == null ? null : () => widget.onNavigateTab!(2),
+        widget.onOpenMembers,
+        widget.onNavigateTab == null ? null : () => widget.onNavigateTab!(3),
       ];
       final palette = [
         titleColor(context),
@@ -112,44 +119,32 @@ class _DashboardState extends State<Dashboard> {
           children: [
             EditorialCard(
               padding: const EdgeInsets.all(18),
-              child: Row(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'REDAKSI / CONTROL CENTER',
-                          style: bodyStyle(
-                            context,
-                            size: 10.5,
-                            weight: FontWeight.w700,
-                            color: accentColor(context),
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Halo, ${api.user?['name']}',
-                          style: headingStyle(context, size: 24),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Pantau performa konten dan moderasi komunitas NewsHub.',
-                          style: bodyStyle(
-                            context,
-                            size: 13,
-                            color: mutedColor(context),
-                          ),
-                        ),
-                      ],
+                  Text(
+                    'REDAKSI / CONTROL CENTER',
+                    style: bodyStyle(
+                      context,
+                      size: 10.5,
+                      weight: FontWeight.w700,
+                      color: accentColor(context),
+                      letterSpacing: 1.2,
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Muat ulang',
-                    onPressed: () => setState(reload),
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Halo, ${api.user?['name']}',
+                    style: headingStyle(context, size: 24),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Pantau performa konten dan moderasi komunitas NewsHub.',
+                    style: bodyStyle(
+                      context,
+                      size: 13,
+                      color: mutedColor(context),
+                    ),
                   ),
                 ],
               ),
@@ -204,32 +199,55 @@ class _DashboardState extends State<Dashboard> {
               children: List.generate(
                 keys.length,
                 (i) => EditorialCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
+                  padding: EdgeInsets.zero,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: taps[i],
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Expanded(
-                            child: Text(
-                              labels[i],
-                              style: bodyStyle(
-                                context,
-                                size: 12,
-                                weight: FontWeight.w500,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  labels[i],
+                                  style: bodyStyle(
+                                    context,
+                                    size: 12,
+                                    weight: FontWeight.w500,
+                                    color: mutedColor(context),
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                icons[i],
+                                size: 17,
                                 color: mutedColor(context),
                               ),
-                            ),
+                            ],
                           ),
-                          Icon(icons[i], size: 17, color: mutedColor(context)),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${data[keys[i]]}',
+                                  style: headingStyle(context, size: 26),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: subtleColor(context),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
-                      Text(
-                        '${data[keys[i]]}',
-                        style: headingStyle(context, size: 26),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -757,6 +775,7 @@ class ManagePage extends StatefulWidget {
 
 class _ManagePageState extends State<ManagePage> {
   static const _itemsPerPage = 5;
+  static const _articlesPerPage = 8;
 
   late Future<List<Json>> future;
   List<Json> _reports = const [];
@@ -1157,14 +1176,15 @@ class _ManagePageState extends State<ManagePage> {
                       );
                     }
 
+                    final perPage = news ? _articlesPerPage : _itemsPerPage;
                     final totalPages =
-                        paginated ? (rows.length / _itemsPerPage).ceil() : 1;
+                        paginated ? (rows.length / perPage).ceil() : 1;
                     final currentPage =
                         paginated ? _page.clamp(1, totalPages) : 1;
                     final startIndex =
-                        paginated ? (currentPage - 1) * _itemsPerPage : 0;
+                        paginated ? (currentPage - 1) * perPage : 0;
                     final endIndex = paginated
-                        ? (startIndex + _itemsPerPage).clamp(0, rows.length)
+                        ? (startIndex + perPage).clamp(0, rows.length)
                         : rows.length;
                     final visibleRows =
                         paginated ? rows.sublist(startIndex, endIndex) : rows;
