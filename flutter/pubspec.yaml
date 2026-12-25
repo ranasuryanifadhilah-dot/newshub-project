@@ -42,6 +42,8 @@ dependencies:
   material_ui: any
   url_launcher: ^6.3.3
   share_plus: ^13.3.1
+  forui: ^0.28.1
+  google_fonts: ^9.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

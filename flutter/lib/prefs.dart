@@ -6,7 +6,7 @@ import 'ui.dart';
 
 const double minReadingFontSize = 14.0;
 const double maxReadingFontSize = 22.0;
-const double defaultReadingFontSize = 16.5;
+const double defaultReadingFontSize = 16.0;
 const double readingFontStep = 1.5;
 
 final ValueNotifier<double> readingFontSizeNotifier = ValueNotifier<double>(
@@ -100,11 +100,8 @@ class SearchHistoryPrefs {
     return 'newshub_search_history_${uid.isEmpty ? 'guest' : uid}';
   }
 
-  static List<String> get items {
-    final p = AppPrefs._prefs;
-    if (p == null) return const [];
-    return p.getStringList(_key()) ?? const [];
-  }
+  static List<String> get items =>
+      AppPrefs._prefs?.getStringList(_key()) ?? const [];
 
   static Future<List<String>> add(String raw) async {
     final q = raw.trim();
@@ -125,9 +122,8 @@ class SearchHistoryPrefs {
     return next;
   }
 
-  static Future<void> clear() async {
-    await (await AppPrefs.prefs).remove(_key());
-  }
+  static Future<void> clear() async =>
+      (await AppPrefs.prefs).remove(_key());
 }
 
 class OnboardingTopicsPage extends StatefulWidget {
@@ -172,9 +168,7 @@ class _OnboardingTopicsPageState extends State<OnboardingTopicsPage> {
     }
     if (!mounted) return;
     setState(() => busy = false);
-    if (!widget.isOnboarding) {
-      notice(context, 'Topik favorit diperbarui');
-    }
+    if (!widget.isOnboarding) notice(context, 'Topik favorit diperbarui');
     Navigator.pop(context, true);
   }
 
@@ -191,6 +185,10 @@ class _OnboardingTopicsPageState extends State<OnboardingTopicsPage> {
               child: const Text('Lewati'),
             ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: borderColor(context)),
+        ),
       ),
       body: FutureBuilder<List<Json>>(
         future: future,
@@ -209,12 +207,13 @@ class _OnboardingTopicsPageState extends State<OnboardingTopicsPage> {
           final validIds = cats.map((e) => number(e['id'])).toSet();
           final maxPick = math.min(5, cats.length);
           final pickedCount = selected.where(validIds.contains).length;
-          final canSubmit = !busy && (!widget.isOnboarding || pickedCount > 0 || cats.isEmpty);
+          final canSubmit =
+              !busy && (!widget.isOnboarding || pickedCount > 0 || cats.isEmpty);
 
           return SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -222,46 +221,39 @@ class _OnboardingTopicsPageState extends State<OnboardingTopicsPage> {
                     widget.isOnboarding
                         ? 'Pilih topik favoritmu'
                         : 'Atur ulang minat baca',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      color: titleColor(context),
-                    ),
+                    style: headingStyle(context, size: 26),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     maxPick == 0
                         ? 'Belum ada kategori tersedia saat ini.'
                         : widget.isOnboarding
                         ? 'Pilih 1–$maxPick topik agar feed "Untuk Kamu" lebih relevan.'
                         : 'Pilih hingga $maxPick topik untuk diprioritaskan di chip "Untuk Kamu".',
-                    style: TextStyle(color: mutedColor(context), height: 1.4),
+                    style: bodyStyle(context, color: mutedColor(context), height: 1.45),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 22),
                   Expanded(
                     child: SingleChildScrollView(
                       child: Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
+                        spacing: 8,
+                        runSpacing: 8,
                         children: cats.map((cat) {
                           final id = number(cat['id']);
-                          final isSelected = selected.contains(id);
                           return FilterChip(
                             label: Text(str(cat['name'])),
-                            selected: isSelected,
-                            onSelected: (val) {
-                              setState(() {
-                                if (val) {
-                                  if (pickedCount >= maxPick) {
-                                    notice(context, 'Maksimal $maxPick topik');
-                                    return;
-                                  }
-                                  selected.add(id);
-                                } else {
-                                  selected.remove(id);
+                            selected: selected.contains(id),
+                            onSelected: (val) => setState(() {
+                              if (val) {
+                                if (pickedCount >= maxPick) {
+                                  notice(context, 'Maksimal $maxPick topik');
+                                  return;
                                 }
-                              });
-                            },
+                                selected.add(id);
+                              } else {
+                                selected.remove(id);
+                              }
+                            }),
                           );
                         }).toList(),
                       ),
@@ -270,23 +262,24 @@ class _OnboardingTopicsPageState extends State<OnboardingTopicsPage> {
                   Text(
                     '$pickedCount/$maxPick topik dipilih',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                    style: bodyStyle(
+                      context,
+                      size: 12.5,
+                      weight: FontWeight.w500,
                       color: mutedColor(context),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   FilledButton(
                     onPressed: canSubmit
                         ? () => cats.isEmpty ? _skip() : _submit(cats)
                         : null,
                     child: busy
-                        ? const SizedBox.square(
-                            dimension: 20,
+                        ? SizedBox.square(
+                            dimension: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: isDark(context) ? ink : Colors.white,
                             ),
                           )
                         : Text(widget.isOnboarding ? 'Lanjutkan' : 'Simpan minat'),

@@ -1,9 +1,10 @@
+import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
-import 'ui.dart';
 import 'member.dart';
-import 'read_tracker.dart';
 import 'prefs.dart';
+import 'read_tracker.dart';
+import 'ui.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -70,188 +71,204 @@ class _AuthPageState extends State<AuthPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      scrolledUnderElevation: 0,
       leading: IconButton(
         tooltip: 'Kembali',
         icon: const Icon(Icons.arrow_back_rounded),
         onPressed: () => Navigator.pop(context, false),
+      ),
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(height: 1, color: borderColor(context)),
       ),
     ),
     body: SafeArea(
       top: false,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
+            constraints: const BoxConstraints(maxWidth: 420),
             child: Form(
               key: form,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(25),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(28),
-                      gradient: const LinearGradient(
-                        colors: [ink, cherryPrimary, blue],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x33702B40),
-                          blurRadius: 20,
-                          offset: Offset(0, 10),
-                        ),
-                      ],
+                  Text(
+                    register ? 'REGISTRASI PEMBACA' : 'AKSES PEMBACA',
+                    style: bodyStyle(
+                      context,
+                      size: 11,
+                      weight: FontWeight.w700,
+                      color: accentColor(context),
+                      letterSpacing: 1.2,
                     ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                  const SizedBox(height: 8),
+                  Text.rich(
+                    TextSpan(
+                      text: 'NewsHub',
+                      style: headingStyle(context, size: 34, letterSpacing: -1),
                       children: [
-                        Icon(
-                          Icons.newspaper_rounded,
-                          size: 44,
-                          color: Colors.white,
-                        ),
-                        SizedBox(height: 26),
-                        Text(
-                          'NewsHub.',
-                          style: TextStyle(
-                            fontSize: 38,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            letterSpacing: -1.5,
+                        TextSpan(
+                          text: '.',
+                          style: headingStyle(
+                            context,
+                            size: 36,
+                            color: accentColor(context),
+                            letterSpacing: -1,
                           ),
-                        ),
-                        SizedBox(height: 7),
-                        Text(
-                          'Baca lebih luas. Ceritakan lebih banyak.',
-                          style: TextStyle(color: cherrySoft, fontSize: 15),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 26),
-                  Text(
-                    register ? 'Buat akun baru' : 'Selamat datang',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      width: 32,
+                      height: 2,
                       color: titleColor(context),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 14),
+                  Text(
+                    register ? 'Buat akun baru' : 'Masuk ke akun Anda',
+                    style: headingStyle(context, size: 22),
+                  ),
+                  const SizedBox(height: 4),
                   Text(
                     register
-                        ? 'Mulai perjalanan Anda sebagai pembaca aktif.'
-                        : 'Masuk untuk menemukan berita dan berinteraksi dengan berita.',
-                    style: TextStyle(color: mutedColor(context)),
+                        ? 'Mulai perjalanan membaca berita yang terkurasi.'
+                        : 'Baca lebih luas, simpan artikel, dan ikut berdiskusi.',
+                    style: bodyStyle(
+                      context,
+                      size: 13.5,
+                      color: mutedColor(context),
+                      height: 1.45,
+                    ),
                   ),
                   const SizedBox(height: 22),
-                  if (register) ...[
-                    TextFormField(
-                      controller: name,
-                      decoration: const InputDecoration(
-                        labelText: 'Nama lengkap',
-                        prefixIcon: Icon(Icons.person_outline),
-                      ),
-                      validator: (s) => (s ?? '').trim().length < 2
-                          ? 'Masukkan nama lengkap'
-                          : null,
+                  EditorialCard(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (register) ...[
+                          TextFormField(
+                            controller: name,
+                            decoration: const InputDecoration(
+                              labelText: 'Nama lengkap',
+                              prefixIcon: Icon(Icons.person_outline, size: 20),
+                            ),
+                            validator: (s) => (s ?? '').trim().length < 2
+                                ? 'Masukkan nama lengkap'
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        TextFormField(
+                          controller: email,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            prefixIcon: Icon(Icons.mail_outline, size: 20),
+                          ),
+                          validator: (s) => !(s ?? '').contains('@')
+                              ? 'Masukkan email valid'
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: pass,
+                          obscureText: hidden,
+                          onChanged: (_) {
+                            if (register) setState(() {});
+                          },
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(() => hidden = !hidden),
+                              icon: Icon(
+                                hidden
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                          validator: (s) {
+                            final pw = s ?? '';
+                            if (pw.length < 8) return 'Minimal 8 karakter';
+                            if (pw.length > 72) return 'Maksimal 72 karakter';
+                            if (register) {
+                              if (!RegExp(r'[A-Z]').hasMatch(pw)) {
+                                return 'Harus mengandung minimal 1 huruf besar';
+                              }
+                              if (!RegExp(r'[a-z]').hasMatch(pw)) {
+                                return 'Harus mengandung minimal 1 huruf kecil';
+                              }
+                              if (!RegExp(r'[0-9]').hasMatch(pw)) {
+                                return 'Harus mengandung minimal 1 angka';
+                              }
+                            }
+                            return null;
+                          },
+                        ),
+                        if (register) ...[
+                          const SizedBox(height: 10),
+                          _PasswordRules(password: pass.text),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: confirmPass,
+                            obscureText: hiddenConfirm,
+                            decoration: InputDecoration(
+                              labelText: 'Konfirmasi password',
+                              prefixIcon: const Icon(
+                                Icons.lock_reset_rounded,
+                                size: 20,
+                              ),
+                              suffixIcon: IconButton(
+                                onPressed: () => setState(
+                                  () => hiddenConfirm = !hiddenConfirm,
+                                ),
+                                icon: Icon(
+                                  hiddenConfirm
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                            validator: (s) {
+                              final val = s ?? '';
+                              if (val.isEmpty) {
+                                return 'Masukkan konfirmasi password';
+                              }
+                              if (val != pass.text) {
+                                return 'Konfirmasi password tidak cocok';
+                              }
+                              return null;
+                            },
+                          ),
+                        ],
+                        const SizedBox(height: 18),
+                        FilledButton(
+                          onPressed: busy ? null : submit,
+                          child: busy
+                              ? SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: isDark(context) ? ink : Colors.white,
+                                  ),
+                                )
+                              : Text(register ? 'Daftar sekarang' : 'Masuk'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextFormField(
-                    controller: email,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      prefixIcon: Icon(Icons.mail_outline),
-                    ),
-                    validator: (s) =>
-                        !(s ?? '').contains('@') ? 'Masukkan email valid' : null,
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(
-                    controller: pass,
-                    obscureText: hidden,
-                    onChanged: (_) {
-                      if (register) setState(() {});
-                    },
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        onPressed: () => setState(() => hidden = !hidden),
-                        icon: Icon(
-                          hidden
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                    ),
-                    validator: (s) {
-                      final pw = s ?? '';
-                      if (pw.length < 8) return 'Minimal 8 karakter';
-                      if (pw.length > 72) return 'Maksimal 72 karakter';
-                      if (register) {
-                        if (!RegExp(r'[A-Z]').hasMatch(pw)) {
-                          return 'Harus mengandung minimal 1 huruf besar';
-                        }
-                        if (!RegExp(r'[a-z]').hasMatch(pw)) {
-                          return 'Harus mengandung minimal 1 huruf kecil';
-                        }
-                        if (!RegExp(r'[0-9]').hasMatch(pw)) {
-                          return 'Harus mengandung minimal 1 angka';
-                        }
-                      }
-                      return null;
-                    },
-                  ),
-                  if (register) ...[
-                    const SizedBox(height: 8),
-                    _PasswordRules(password: pass.text),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: confirmPass,
-                      obscureText: hiddenConfirm,
-                      decoration: InputDecoration(
-                        labelText: 'Konfirmasi password',
-                        prefixIcon: const Icon(Icons.lock_reset_rounded),
-                        suffixIcon: IconButton(
-                          onPressed: () =>
-                              setState(() => hiddenConfirm = !hiddenConfirm),
-                          icon: Icon(
-                            hiddenConfirm
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                        ),
-                      ),
-                      validator: (s) {
-                        final val = s ?? '';
-                        if (val.isEmpty) return 'Masukkan konfirmasi password';
-                        if (val != pass.text) {
-                          return 'Konfirmasi password tidak cocok';
-                        }
-                        return null;
-                      },
-                    ),
-                  ],
-                  const SizedBox(height: 22),
-                  FilledButton(
-                    onPressed: busy ? null : submit,
-                    child: busy
-                        ? const SizedBox.square(
-                            dimension: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(register ? 'Daftar sekarang' : 'Masuk'),
-                  ),
                   TextButton(
                     onPressed: busy ? null : _toggleMode,
                     child: Text(
@@ -260,14 +277,15 @@ class _AuthPageState extends State<AuthPage> {
                           : 'Belum punya akun? Daftar',
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Text(
-                    'PROYEK PRAKTIKUM  •  FLUTTER + MYSQL',
+                    'NEWSHUB EDITORIAL  •  FLUTTER + MYSQL',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 10,
+                    style: bodyStyle(
+                      context,
+                      size: 10,
+                      color: subtleColor(context),
                       letterSpacing: 1.2,
-                      color: mutedColor(context),
                     ),
                   ),
                 ],
@@ -296,12 +314,15 @@ class _PasswordRules extends StatelessWidget {
           color: color,
         ),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            color: color,
-            fontWeight: ok ? FontWeight.w600 : FontWeight.w400,
+        Expanded(
+          child: Text(
+            label,
+            style: bodyStyle(
+              context,
+              size: 11.5,
+              color: color,
+              weight: ok ? FontWeight.w600 : FontWeight.w400,
+            ),
           ),
         ),
       ],
@@ -318,17 +339,17 @@ class _PasswordRules extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: softColor(context).withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(12),
+        color: paperColor(context),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: borderColor(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _rule(context, hasLen, 'Minimal 8 karakter'),
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
           _rule(context, hasCase, 'Mengandung huruf besar (A–Z) & kecil (a–z)'),
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
           _rule(context, hasNum, 'Mengandung minimal 1 angka (0–9)'),
         ],
       ),
@@ -428,13 +449,14 @@ class _ProfilePageState extends State<ProfilePage> {
                   obscureText: hidePw,
                   decoration: InputDecoration(
                     labelText: 'Password saat ini',
-                    prefixIcon: const Icon(Icons.lock_outline),
+                    prefixIcon: const Icon(Icons.lock_outline, size: 20),
                     suffixIcon: IconButton(
                       onPressed: () => setDialogState(() => hidePw = !hidePw),
                       icon: Icon(
                         hidePw
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
+                        size: 20,
                       ),
                     ),
                   ),
@@ -448,7 +470,7 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFDC2626),
+                  backgroundColor: editorialRed,
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () => Navigator.pop(d, ctrl.text),
@@ -514,230 +536,200 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      Card(
-        color: cardColor(context),
-        elevation: 0.5,
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
+  Widget build(BuildContext context) {
+    final nameStr = str(api.user?['name']);
+    final initial = nameStr.isNotEmpty ? nameStr[0].toUpperCase() : '?';
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
+      children: [
+        EditorialCard(
+          padding: const EdgeInsets.all(20),
+          child: Row(
             children: [
               CircleAvatar(
-                radius: 38,
+                radius: 28,
                 backgroundColor: softColor(context),
-                foregroundColor: primaryActionColor(context),
-                child: const Icon(Icons.person, size: 38),
+                foregroundColor: titleColor(context),
+                child: Text(initial, style: headingStyle(context, size: 22)),
               ),
-              const SizedBox(height: 16),
-              Text(
-                str(api.user?['name']),
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: titleColor(context),
-                ),
-              ),
-              Text(
-                str(api.user?['email']),
-                style: TextStyle(color: mutedColor(context)),
-              ),
-              const SizedBox(height: 10),
-              Chip(
-                backgroundColor: softColor(context),
-                side: BorderSide.none,
-                label: Text(
-                  api.role.toUpperCase(),
-                  style: TextStyle(
-                    color: accentColor(context),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      const SizedBox(height: 12),
-      if (api.member) ...[
-        ValueListenableBuilder<Set<String>>(
-          valueListenable: ReadTracker.readIds,
-          builder: (context, _, _) {
-            final week = ReadTracker.readThisWeekCount();
-            final total = ReadTracker.totalReadCount();
-            final saved = _savedCount == null ? '-' : '$_savedCount';
-            Widget stat(String value, String label) => Expanded(
-              child: Column(
-                children: [
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: primaryActionColor(context),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: mutedColor(context),
-                    ),
-                  ),
-                ],
-              ),
-            );
-            return Card(
-              color: cardColor(context),
-              elevation: 0.5,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 16,
-                ),
-                child: Row(
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    stat('$week', 'Minggu ini'),
-                    stat(saved, 'Tersimpan'),
-                    stat('$total', 'Total dibaca'),
+                    Text(
+                      nameStr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: headingStyle(context, size: 20),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      str(api.user?['email']),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: bodyStyle(context, size: 13, color: mutedColor(context)),
+                    ),
+                    const SizedBox(height: 8),
+                    FBadge(
+                      variant: FBadgeVariant.secondary,
+                      child: Text(api.role.toUpperCase()),
+                    ),
                   ],
                 ),
               ),
-            );
-          },
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
-        Card(
-          color: cardColor(context),
-          elevation: 0.5,
+        const SizedBox(height: 12),
+        if (api.member) ...[
+          ValueListenableBuilder<Set<String>>(
+            valueListenable: ReadTracker.readIds,
+            builder: (context, _, _) {
+              final week = ReadTracker.readThisWeekCount();
+              final total = ReadTracker.totalReadCount();
+              final saved = _savedCount == null ? '–' : '$_savedCount';
+              Widget stat(String value, String label) => Expanded(
+                child: Column(
+                  children: [
+                    Text(value, style: headingStyle(context, size: 22)),
+                    const SizedBox(height: 3),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: bodyStyle(
+                        context,
+                        size: 11.5,
+                        color: mutedColor(context),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+              return EditorialCard(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
+                child: IntrinsicHeight(
+                  child: Row(
+                    children: [
+                      stat('$week', 'Minggu ini'),
+                      VerticalDivider(color: borderColor(context), width: 1),
+                      stat(saved, 'Tersimpan'),
+                      VerticalDivider(color: borderColor(context), width: 1),
+                      stat('$total', 'Total dibaca'),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
+        EditorialCard(
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
-              ListTile(
-                leading: Icon(
-                  Icons.history_rounded,
-                  color: primaryActionColor(context),
+              if (api.member) ...[
+                ListTile(
+                  leading: Icon(Icons.history_rounded, color: titleColor(context)),
+                  title: Text(
+                    'Riwayat Bacaan',
+                    style: bodyStyle(context, weight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    'Lihat kembali berita yang pernah dibuka',
+                    style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                  ),
+                  trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                  onTap: _openHistory,
                 ),
-                title: const Text(
-                  'Riwayat Bacaan',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                const FDivider(),
+                ListTile(
+                  leading: Icon(Icons.tune_rounded, color: titleColor(context)),
+                  title: Text(
+                    'Topik Favorit',
+                    style: bodyStyle(context, weight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    'Atur minat untuk feed "Untuk Kamu"',
+                    style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                  ),
+                  trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                  onTap: _openInterests,
                 ),
-                subtitle: Text(
-                  'Lihat kembali berita yang pernah dibuka',
-                  style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                const FDivider(),
+                ListTile(
+                  leading: Icon(
+                    Icons.notifications_none_rounded,
+                    color: titleColor(context),
+                  ),
+                  title: Text(
+                    'Notifikasi Minat',
+                    style: bodyStyle(context, weight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    'Breaking News & berita kategori pilihan',
+                    style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                  ),
+                  trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                  onTap: _openNotifPrefs,
                 ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: _openHistory,
-              ),
-              Divider(height: 1, color: borderColor(context)),
-              ListTile(
-                leading: Icon(
-                  Icons.tune_rounded,
-                  color: primaryActionColor(context),
-                ),
-                title: const Text(
-                  'Topik Favorit',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  'Atur minat untuk feed "Untuk Kamu"',
-                  style: TextStyle(fontSize: 12, color: mutedColor(context)),
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: _openInterests,
-              ),
-              Divider(height: 1, color: borderColor(context)),
-              ListTile(
-                leading: Icon(
-                  Icons.notifications_active_outlined,
-                  color: primaryActionColor(context),
-                ),
-                title: const Text(
-                  'Notifikasi Minat',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  'Breaking News & berita kategori pilihan',
-                  style: TextStyle(fontSize: 12, color: mutedColor(context)),
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: _openNotifPrefs,
+                const FDivider(),
+              ],
+              ValueListenableBuilder<ThemeMode>(
+                valueListenable: themeModeNotifier,
+                builder: (context, mode, _) {
+                  final dark = mode == ThemeMode.dark;
+                  return SwitchListTile(
+                    secondary: Icon(
+                      dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                      color: titleColor(context),
+                    ),
+                    title: Text(
+                      'Mode Gelap',
+                      style: bodyStyle(context, weight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      dark ? 'Tema gelap aktif' : 'Tema terang aktif',
+                      style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                    ),
+                    value: dark,
+                    onChanged: (val) => toggleThemeMode(val),
+                  );
+                },
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
-      ],
-      ValueListenableBuilder<ThemeMode>(
-        valueListenable: themeModeNotifier,
-        builder: (context, mode, _) {
-          final dark = mode == ThemeMode.dark;
-          return Card(
-            color: cardColor(context),
-            elevation: 0.5,
-            child: SwitchListTile(
-              secondary: Icon(
-                dark ? Icons.dark_mode_rounded : Icons.light_mode_outlined,
-                color: primaryActionColor(context),
-              ),
-              title: Text(
-                'Mode Gelap',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: titleColor(context),
-                ),
-              ),
-              subtitle: Text(
-                dark ? 'Tema gelap aktif' : 'Tema terang aktif',
-                style: TextStyle(fontSize: 12.5, color: mutedColor(context)),
-              ),
-              value: dark,
-              onChanged: (val) => toggleThemeMode(val),
-            ),
-          );
-        },
-      ),
-      const SizedBox(height: 14),
-      OutlinedButton.icon(
-        onPressed: busy ? null : edit,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: primaryActionColor(context),
-          side: BorderSide(color: primaryActionColor(context)),
-          minimumSize: const Size(0, 48),
-        ),
-        icon: const Icon(Icons.edit),
-        label: const Text('Edit nama'),
-      ),
-      const SizedBox(height: 10),
-      FilledButton.tonalIcon(
-        onPressed: busy ? null : logout,
-        style: FilledButton.styleFrom(
-          backgroundColor: softColor(context),
-          foregroundColor: primaryActionColor(context),
-          minimumSize: const Size(0, 48),
-        ),
-        icon: const Icon(Icons.logout),
-        label: const Text('Keluar'),
-      ),
-      if (api.member) ...[
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: busy ? null : deleteAccount,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFFDC2626),
-            side: const BorderSide(color: Color(0x66DC2626)),
-            minimumSize: const Size(0, 48),
-          ),
-          icon: const Icon(Icons.delete_forever_outlined),
-          label: const Text('Hapus akun'),
+          onPressed: busy ? null : edit,
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          label: const Text('Edit nama'),
         ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          onPressed: busy ? null : logout,
+          icon: const Icon(Icons.logout_rounded, size: 18),
+          label: const Text('Keluar'),
+        ),
+        if (api.member) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: busy ? null : deleteAccount,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: dangerColor(context),
+              side: BorderSide(
+                color: dangerColor(context).withValues(alpha: 0.4),
+              ),
+            ),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Hapus akun'),
+          ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 class ReadingHistoryPage extends StatefulWidget {
@@ -783,10 +775,14 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                 : IconButton(
                     tooltip: 'Hapus riwayat',
                     onPressed: _clear,
-                    icon: const Icon(Icons.delete_outline),
+                    icon: const Icon(Icons.delete_outline, size: 21),
                   ),
           ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: borderColor(context)),
+        ),
       ),
       body: FutureBuilder<List<Json>>(
         future: future,
@@ -804,17 +800,14 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                   .toList();
               if (entries.isEmpty) {
                 return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'Belum ada riwayat bacaan.',
-                      style: TextStyle(color: mutedColor(context)),
-                    ),
+                  child: Text(
+                    'Belum ada riwayat bacaan.',
+                    style: bodyStyle(context, color: mutedColor(context)),
                   ),
                 );
               }
               return ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
                 itemCount: entries.length,
                 itemBuilder: (_, i) {
                   final e = entries[i];
@@ -826,12 +819,13 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.only(left: 4, bottom: 4),
+                        padding: const EdgeInsets.only(top: 6),
                         child: Text(
                           'Dibaca $when',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
+                          style: bodyStyle(
+                            context,
+                            size: 11.5,
+                            weight: FontWeight.w500,
                             color: mutedColor(context),
                           ),
                         ),
@@ -929,29 +923,31 @@ class _NotificationPrefsPageState extends State<NotificationPrefsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifikasi Minat')),
+      appBar: AppBar(
+        title: const Text('Notifikasi Minat'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: borderColor(context)),
+        ),
+      ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : error != null
           ? LoadError(error!, load)
           : ListView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(18),
               children: [
-                Card(
-                  color: cardColor(context),
-                  elevation: 0.5,
+                EditorialCard(
+                  padding: EdgeInsets.zero,
                   child: SwitchListTile(
-                    secondary: const Icon(
-                      Icons.bolt_rounded,
-                      color: Color(0xFFDC2626),
-                    ),
-                    title: const Text(
+                    secondary: Icon(Icons.bolt_rounded, color: dangerColor(context)),
+                    title: Text(
                       'Breaking News',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                      style: bodyStyle(context, weight: FontWeight.w700),
                     ),
                     subtitle: Text(
                       'Terima notifikasi in-app saat redaksi menerbitkan berita penting.',
-                      style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                      style: bodyStyle(context, size: 12, color: mutedColor(context)),
                     ),
                     value: breakingEnabled,
                     onChanged: busy
@@ -959,19 +955,12 @@ class _NotificationPrefsPageState extends State<NotificationPrefsPage> {
                         : (v) => setState(() => breakingEnabled = v),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'Kategori pilihan',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: titleColor(context),
-                  ),
-                ),
+                const SizedBox(height: 20),
+                Text('Kategori pilihan', style: headingStyle(context, size: 17)),
                 const SizedBox(height: 4),
                 Text(
                   'Pilih kategori yang ingin memicu notifikasi berita baru.',
-                  style: TextStyle(fontSize: 12.5, color: mutedColor(context)),
+                  style: bodyStyle(context, size: 12.5, color: mutedColor(context)),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
