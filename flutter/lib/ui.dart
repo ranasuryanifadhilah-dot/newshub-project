@@ -1,26 +1,42 @@
+import 'package:flutter/services.dart';
+import 'package:forui/forui.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'read_tracker.dart';
-import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-// Palet Dark Plum & Dusty Rose (Light & Dark Mode)
-const ink = Color(0xFF1D1015);
-const cherryDeep = Color(0xFF421B29);
-const cherryPrimary = Color(0xFF702B40);
-const blue = Color(0xFFA64C61);
-const cherryHighlight = Color(0xFFD28B96);
-const cherrySoft = Color(0xFFF1DDE0);
+// Palet Editorial Dark Plum & Dusty Rose (Light & Dark Mode)
 const paper = Color(0xFFFCF7F8);
+const surfaceLight = Color(0xFFFFFFFF);
+const hairline = Color(0xFFE6D6DA);
+const softSurface = Color(0xFFF1DDE0);
+const ink = Color(0xFF1D1015);
+const mutedInk = Color(0xFF6E5D63);
+const plumDeep = Color(0xFF421B29);
+const plumPrimary = Color(0xFF702B40);
+const dustyRose = Color(0xFFA64C61);
+const roseHighlight = Color(0xFFD28B96);
+const editorialAccent = dustyRose;
+const editorialRed = Color(0xFFB91C1C);
 
 const darkPaper = Color(0xFF140B0E);
 const darkSurface = Color(0xFF211318);
 const darkSoft = Color(0xFF3A1D28);
 const darkInk = Color(0xFFF9EFF1);
 const darkMuted = Color(0xFFC4ACB3);
-const darkBorder = Color(0x44D28B96);
+const darkBorder = Color(0xFF3D232C);
+const darkAccent = roseHighlight;
+const darkRed = Color(0xFFEF4444);
+
+// Alias warna agar referensi lama tetap aman
+const cherryDeep = plumDeep;
+const cherryPrimary = plumPrimary;
+const blue = dustyRose;
+const cherryHighlight = roseHighlight;
+const cherrySoft = softSurface;
 
 const _themeKey = 'newshub_dark_mode';
 final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier(
@@ -44,192 +60,371 @@ bool isDark(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
 Color titleColor(BuildContext context) => isDark(context) ? darkInk : ink;
 Color mutedColor(BuildContext context) =>
-    isDark(context) ? darkMuted : Colors.black54;
+    isDark(context) ? darkMuted : mutedInk;
 Color subtleColor(BuildContext context) =>
-    isDark(context) ? const Color(0xFF9E878E) : Colors.black45;
+    isDark(context) ? const Color(0xFF967B84) : const Color(0xFF9B878E);
 Color cardColor(BuildContext context) =>
-    isDark(context) ? darkSurface : Colors.white;
-Color paperColor(BuildContext context) =>
-    isDark(context) ? darkPaper : paper;
+    isDark(context) ? darkSurface : surfaceLight;
+Color paperColor(BuildContext context) => isDark(context) ? darkPaper : paper;
 Color softColor(BuildContext context) =>
-    isDark(context) ? darkSoft : cherrySoft;
+    isDark(context) ? darkSoft : softSurface;
 Color accentColor(BuildContext context) =>
-    isDark(context) ? cherryHighlight : blue;
+    isDark(context) ? darkAccent : editorialAccent;
+Color dangerColor(BuildContext context) =>
+    isDark(context) ? darkRed : editorialRed;
 Color primaryActionColor(BuildContext context) =>
-    isDark(context) ? cherryHighlight : cherryPrimary;
+    isDark(context) ? roseHighlight : plumPrimary;
 Color borderColor(BuildContext context) =>
-    isDark(context) ? darkBorder : const Color(0x26702B40);
+    isDark(context) ? darkBorder : hairline;
 
-ThemeData get newsTheme => ThemeData(
-  useMaterial3: true,
-  brightness: Brightness.light,
-  colorScheme: ColorScheme.fromSeed(
-    seedColor: cherryPrimary,
-    brightness: Brightness.light,
-    primary: cherryPrimary,
-    onPrimary: Colors.white,
-    secondary: blue,
-    onSecondary: Colors.white,
-    secondaryContainer: cherrySoft,
-    onSecondaryContainer: ink,
-    surface: Colors.white,
-    onSurface: ink,
-  ),
-  scaffoldBackgroundColor: paper,
-  appBarTheme: const AppBarTheme(
-    backgroundColor: paper,
-    foregroundColor: ink,
-    surfaceTintColor: Colors.transparent,
-  ),
-  navigationBarTheme: const NavigationBarThemeData(
-    backgroundColor: Color(0xFFFAF1F3),
-    indicatorColor: cherrySoft,
-    iconTheme: WidgetStatePropertyAll(IconThemeData(color: ink)),
-    labelTextStyle: WidgetStatePropertyAll(
-      TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w600),
-    ),
-  ),
-  chipTheme: ChipThemeData(
-    backgroundColor: Colors.white,
-    selectedColor: cherrySoft,
-    checkmarkColor: cherryPrimary,
-    labelStyle: const TextStyle(color: ink),
-    secondaryLabelStyle: const TextStyle(
-      color: cherryPrimary,
-      fontWeight: FontWeight.w600,
-    ),
-    side: const BorderSide(color: Color(0x33702B40)),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-  ),
-  inputDecorationTheme: InputDecorationTheme(
-    filled: true,
-    fillColor: Colors.white,
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: Color(0x44421B29)),
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: Color(0x44421B29)),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: cherryHighlight, width: 1.8),
-    ),
-  ),
-  filledButtonTheme: FilledButtonThemeData(
-    style: FilledButton.styleFrom(
-      backgroundColor: cherryPrimary,
-      foregroundColor: Colors.white,
-      minimumSize: const Size(0, 48),
-    ),
-  ),
-  textButtonTheme: TextButtonThemeData(
-    style: TextButton.styleFrom(foregroundColor: cherryPrimary),
-  ),
+TextStyle headingStyle(
+  BuildContext context, {
+  double size = 22,
+  FontWeight weight = FontWeight.w800,
+  Color? color,
+  double height = 1.15,
+  double letterSpacing = -0.5,
+}) => GoogleFonts.plusJakartaSans(
+  fontSize: size,
+  fontWeight: weight,
+  color: color ?? titleColor(context),
+  height: height,
+  letterSpacing: letterSpacing,
 );
 
-ThemeData get newsDarkTheme => ThemeData(
-  useMaterial3: true,
-  brightness: Brightness.dark,
-  colorScheme: ColorScheme.fromSeed(
-    seedColor: cherryPrimary,
-    brightness: Brightness.dark,
-    primary: cherryHighlight,
-    onPrimary: ink,
-    secondary: cherryHighlight,
-    onSecondary: ink,
-    secondaryContainer: darkSoft,
-    onSecondaryContainer: darkInk,
-    surface: darkSurface,
-    onSurface: darkInk,
-  ),
-  scaffoldBackgroundColor: darkPaper,
-  cardColor: darkSurface,
-  dividerColor: darkBorder,
-  dialogTheme: const DialogThemeData(
-    backgroundColor: darkSurface,
-    titleTextStyle: TextStyle(
-      color: darkInk,
-      fontSize: 20,
-      fontWeight: FontWeight.w700,
-    ),
-    contentTextStyle: TextStyle(color: darkMuted, fontSize: 14),
-  ),
-  bottomSheetTheme: const BottomSheetThemeData(
-    backgroundColor: darkSurface,
-    dragHandleColor: darkMuted,
-  ),
-  appBarTheme: const AppBarTheme(
-    backgroundColor: darkPaper,
-    foregroundColor: darkInk,
-    surfaceTintColor: Colors.transparent,
-  ),
-  navigationBarTheme: const NavigationBarThemeData(
-    backgroundColor: Color(0xFF1C0F14),
-    indicatorColor: Color(0xFF4B2130),
-    iconTheme: WidgetStatePropertyAll(IconThemeData(color: darkInk)),
-    labelTextStyle: WidgetStatePropertyAll(
-      TextStyle(color: darkInk, fontSize: 12, fontWeight: FontWeight.w600),
-    ),
-  ),
-  chipTheme: ChipThemeData(
-    backgroundColor: darkSurface,
-    selectedColor: darkSoft,
-    checkmarkColor: cherryHighlight,
-    labelStyle: const TextStyle(color: darkInk),
-    secondaryLabelStyle: const TextStyle(
-      color: cherryHighlight,
-      fontWeight: FontWeight.w600,
-    ),
-    side: const BorderSide(color: darkBorder),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-  ),
-  inputDecorationTheme: InputDecorationTheme(
-    filled: true,
-    fillColor: darkSurface,
-    hintStyle: const TextStyle(color: darkMuted),
-    labelStyle: const TextStyle(color: darkMuted),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: darkBorder),
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: darkBorder),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: const BorderSide(color: cherryHighlight, width: 1.8),
-    ),
-  ),
-  filledButtonTheme: FilledButtonThemeData(
-    style: FilledButton.styleFrom(
-      backgroundColor: cherryPrimary,
-      foregroundColor: Colors.white,
-      minimumSize: const Size(0, 48),
-    ),
-  ),
-  outlinedButtonTheme: OutlinedButtonThemeData(
-    style: OutlinedButton.styleFrom(
-      foregroundColor: cherryHighlight,
-      side: const BorderSide(color: darkBorder),
-    ),
-  ),
-  textButtonTheme: TextButtonThemeData(
-    style: TextButton.styleFrom(foregroundColor: cherryHighlight),
-  ),
+TextStyle bodyStyle(
+  BuildContext context, {
+  double size = 14,
+  FontWeight weight = FontWeight.w400,
+  Color? color,
+  double? height,
+  double? letterSpacing,
+}) => GoogleFonts.inter(
+  fontSize: size,
+  fontWeight: weight,
+  color: color ?? titleColor(context),
+  height: height,
+  letterSpacing: letterSpacing,
 );
 
-void notice(BuildContext c, Object x) => ScaffoldMessenger.of(c).showSnackBar(
-  SnackBar(
-    backgroundColor: isDark(c) ? darkSoft : ink,
-    content: Text(
-      '$x'.replaceFirst('Exception: ', ''),
-      style: const TextStyle(color: Colors.white),
+FThemeData _buildFTheme(bool dark) {
+  final colors = dark
+      ? FColors.neutralDark.copyWith(
+          background: darkPaper,
+          foreground: darkInk,
+          primary: roseHighlight,
+          primaryForeground: ink,
+          secondary: darkSoft,
+          secondaryForeground: darkInk,
+          muted: darkSoft,
+          mutedForeground: darkMuted,
+          destructive: darkRed,
+          destructiveForeground: Colors.white,
+          error: darkRed,
+          errorForeground: Colors.white,
+          card: darkSurface,
+          border: darkBorder,
+        )
+      : FColors.neutralLight.copyWith(
+          background: paper,
+          foreground: ink,
+          primary: plumPrimary,
+          primaryForeground: Colors.white,
+          secondary: softSurface,
+          secondaryForeground: plumPrimary,
+          muted: softSurface,
+          mutedForeground: mutedInk,
+          destructive: editorialRed,
+          destructiveForeground: Colors.white,
+          error: editorialRed,
+          errorForeground: Colors.white,
+          card: surfaceLight,
+          border: hairline,
+        );
+  final displayFamily =
+      GoogleFonts.plusJakartaSans().fontFamily ?? FTypeface.defaultFontFamily;
+  final bodyFamily =
+      GoogleFonts.inter().fontFamily ?? FTypeface.defaultFontFamily;
+  return FThemeData(
+    touch: true,
+    debugLabel: dark ? 'NewsHub Editorial Dark' : 'NewsHub Editorial Light',
+    colors: colors,
+    typography: FTypography(
+      display: FTypeface.inherit(
+        colors: colors,
+        touch: true,
+        fontFamily: displayFamily,
+      ),
+      body: FTypeface.inherit(
+        colors: colors,
+        touch: true,
+        fontFamily: bodyFamily,
+      ),
     ),
-  ),
-);
+    dividerStyles: FVariants.from(
+      FDividerStyle(color: colors.border, padding: EdgeInsets.zero, width: 1),
+      variants: const {},
+    ),
+  );
+}
+
+final FThemeData newsFThemeLight = _buildFTheme(false);
+final FThemeData newsFThemeDark = _buildFTheme(true);
+
+ThemeData _buildMaterialTheme(bool dark) {
+  final fTheme = dark ? newsFThemeDark : newsFThemeLight;
+  final bg = dark ? darkPaper : paper;
+  final card = dark ? darkSurface : surfaceLight;
+  final fg = dark ? darkInk : ink;
+  final primary = dark ? roseHighlight : plumPrimary;
+  final muted = dark ? darkMuted : mutedInk;
+  final soft = dark ? darkSoft : softSurface;
+  final border = dark ? darkBorder : hairline;
+  final accent = dark ? darkAccent : editorialAccent;
+  final onPrimary = dark ? ink : Colors.white;
+  final baseText = GoogleFonts.interTextTheme(
+    dark ? ThemeData.dark().textTheme : ThemeData.light().textTheme,
+  ).apply(bodyColor: fg, displayColor: fg);
+
+  return fTheme.toApproximateMaterialTheme().copyWith(
+    brightness: dark ? Brightness.dark : Brightness.light,
+    scaffoldBackgroundColor: bg,
+    cardColor: card,
+    dividerColor: border,
+    textTheme: baseText,
+    colorScheme: ColorScheme(
+      brightness: dark ? Brightness.dark : Brightness.light,
+      primary: primary,
+      onPrimary: onPrimary,
+      secondary: accent,
+      onSecondary: dark ? ink : Colors.white,
+      secondaryContainer: soft,
+      onSecondaryContainer: fg,
+      error: dark ? darkRed : editorialRed,
+      onError: Colors.white,
+      surface: card,
+      onSurface: fg,
+      outline: border,
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: card,
+      foregroundColor: fg,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: GoogleFonts.plusJakartaSans(
+        color: fg,
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.4,
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: card,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: border, width: 1),
+      ),
+    ),
+    dividerTheme: DividerThemeData(color: border, thickness: 1, space: 1),
+    dialogTheme: DialogThemeData(
+      backgroundColor: card,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: border, width: 1),
+      ),
+      titleTextStyle: GoogleFonts.plusJakartaSans(
+        color: fg,
+        fontSize: 19,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.4,
+      ),
+      contentTextStyle: GoogleFonts.inter(color: muted, fontSize: 14, height: 1.5),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: card,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      dragHandleColor: border,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        side: BorderSide(color: border, width: 1),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: card,
+      elevation: 0,
+      height: 64,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: soft,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (s) => IconThemeData(
+          size: 22,
+          color: s.contains(WidgetState.selected) ? primary : muted,
+        ),
+      ),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => GoogleFonts.inter(
+          fontSize: 11.5,
+          fontWeight: s.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w500,
+          color: s.contains(WidgetState.selected) ? primary : muted,
+        ),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: card,
+      selectedColor: primary,
+      secondarySelectedColor: primary,
+      checkmarkColor: onPrimary,
+      showCheckmark: false,
+      elevation: 0,
+      pressElevation: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      labelStyle: GoogleFonts.inter(
+        color: WidgetStateColor.resolveWith((s) {
+          if (s.contains(WidgetState.disabled)) return muted;
+          if (s.contains(WidgetState.selected)) return onPrimary;
+          return fg;
+        }),
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+      ),
+      secondaryLabelStyle: GoogleFonts.inter(
+        color: onPrimary,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+      ),
+      side: WidgetStateBorderSide.resolveWith(
+        (s) => BorderSide(
+          color: s.contains(WidgetState.selected) ? primary : border,
+          width: 1,
+        ),
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: card,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      hintStyle: GoogleFonts.inter(color: muted, fontSize: 13.5),
+      labelStyle: GoogleFonts.inter(color: muted, fontSize: 13.5),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: border, width: 1),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: border, width: 1),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: primary, width: 1.4),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: dark ? darkRed : editorialRed, width: 1),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: primary,
+        foregroundColor: onPrimary,
+        elevation: 0,
+        minimumSize: const Size(0, 46),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: primary,
+        side: BorderSide(color: border, width: 1),
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: primary,
+        textStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600),
+      ),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? onPrimary : muted,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? primary : soft,
+      ),
+      trackOutlineColor: WidgetStatePropertyAll(border),
+    ),
+  );
+}
+
+final ThemeData newsTheme = _buildMaterialTheme(false);
+final ThemeData newsDarkTheme = _buildMaterialTheme(true);
+
+class EditorialCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? margin;
+  final Color? color;
+  const EditorialCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.margin,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final card = FCard(
+      clipBehavior: Clip.antiAlias,
+      style: FCardStyleDelta.delta(
+        decoration: DecorationDelta.value(
+          BoxDecoration(
+            color: color ?? cardColor(context),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: borderColor(context), width: 1),
+          ),
+        ),
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+    return margin == null ? card : Padding(padding: margin!, child: card);
+  }
+}
+
+void notice(BuildContext c, Object x) {
+  final messenger = ScaffoldMessenger.of(c);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      backgroundColor: isDark(c) ? darkInk : ink,
+      behavior: SnackBarBehavior.floating,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      content: Text(
+        '$x'.replaceFirst('Exception: ', ''),
+        style: GoogleFonts.inter(
+          color: isDark(c) ? ink : Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    ),
+  );
+}
 
 Future<bool> confirm(
   BuildContext c,
@@ -261,19 +456,13 @@ String formatTime(String raw) {
   if (text.isEmpty) return '';
   final dt = DateTime.tryParse(text.replaceFirst(' ', 'T'));
   if (dt == null) return text.split(' ').first;
-
   final diff = DateTime.now().difference(dt);
   if (diff.inSeconds >= 0 && diff.inMinutes < 1) return 'Baru saja';
   if (diff.inMinutes >= 1 && diff.inMinutes < 60) {
     return '${diff.inMinutes} mnt lalu';
   }
-  if (diff.inHours >= 1 && diff.inHours < 24) {
-    return '${diff.inHours} jam lalu';
-  }
-  if (diff.inDays >= 1 && diff.inDays < 7) {
-    return '${diff.inDays} hari lalu';
-  }
-
+  if (diff.inHours >= 1 && diff.inHours < 24) return '${diff.inHours} jam lalu';
+  if (diff.inDays >= 1 && diff.inDays < 7) return '${diff.inDays} hari lalu';
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
     'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
@@ -286,7 +475,6 @@ String formatDateTime(String raw) {
   if (text.isEmpty) return '';
   final dt = DateTime.tryParse(text.replaceFirst(' ', 'T'));
   if (dt == null) return text;
-
   final local = dt.toLocal();
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
@@ -296,6 +484,39 @@ String formatDateTime(String raw) {
   final mm = local.minute.toString().padLeft(2, '0');
   return '${local.day} ${months[local.month - 1]} ${local.year}, $hh:$mm';
 }
+
+bool isBreakingArticle(Json a) =>
+    a['is_breaking'] == true || str(a['is_breaking']) == '1';
+
+int estimateReadMinutes(String content) {
+  final clean = content.trim();
+  if (clean.isEmpty) return 1;
+  return (clean.split(RegExp(r'\s+')).length / 200).ceil().clamp(1, 99);
+}
+
+Widget breakingBadge() => FBadge(
+  variant: FBadgeVariant.destructive,
+  style: FBadgeStyleDelta.delta(
+    padding: EdgeInsetsGeometryDelta.value(
+      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    ),
+    decoration: DecorationDelta.value(
+      BoxDecoration(
+        color: editorialRed,
+        borderRadius: BorderRadius.circular(5),
+      ),
+    ),
+  ),
+  child: Text(
+    'BREAKING',
+    style: GoogleFonts.inter(
+      color: Colors.white,
+      fontSize: 9.5,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0.7,
+    ),
+  ),
+);
 
 List<String> articleImages(Json a) {
   final raw = a['images'];
@@ -316,20 +537,20 @@ List<String> articleImages(Json a) {
 class NewsImage extends StatelessWidget {
   final String url;
   final double height;
-  const NewsImage(this.url, {super.key, this.height = 180});
+  final double radius;
+  const NewsImage(this.url, {super.key, this.height = 180, this.radius = 12});
 
   @override
   Widget build(BuildContext context) {
     final resolved = api.resolveImage(url);
     Widget placeholder() => Container(
       height: height,
-      color: cherryDeep,
-      child: const Center(
-        child: Icon(Icons.newspaper_rounded, color: cherrySoft, size: 42),
-      ),
+      color: softColor(context),
+      alignment: Alignment.center,
+      child: Icon(Icons.newspaper_outlined, color: subtleColor(context), size: 32),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(radius),
       child: resolved.isEmpty
           ? placeholder()
           : Image.network(
@@ -379,20 +600,20 @@ class _NewsCarouselState extends State<NewsCarousel> {
     if (!_ctrl.hasClients || page < 0 || page >= widget.images.length) return;
     _ctrl.animateToPage(
       page,
-      duration: const Duration(milliseconds: 260),
+      duration: const Duration(milliseconds: 240),
       curve: Curves.easeOut,
     );
   }
 
   Widget _navButton(IconData icon, VoidCallback onTap) => Material(
-    color: const Color(0x881D1015),
+    color: const Color(0x9909090B),
     shape: const CircleBorder(),
     child: InkWell(
       customBorder: const CircleBorder(),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.all(6),
-        child: Icon(icon, size: 20, color: Colors.white),
+        child: Icon(icon, size: 18, color: Colors.white),
       ),
     ),
   );
@@ -403,9 +624,8 @@ class _NewsCarouselState extends State<NewsCarousel> {
     if (imgs.length <= 1) {
       return NewsImage(imgs.isEmpty ? '' : imgs.first, height: widget.height);
     }
-
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         height: widget.height,
         width: double.infinity,
@@ -415,7 +635,8 @@ class _NewsCarouselState extends State<NewsCarousel> {
               controller: _ctrl,
               itemCount: imgs.length,
               onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (_, i) => NewsImage(imgs[i], height: widget.height),
+              itemBuilder: (_, i) =>
+                  NewsImage(imgs[i], height: widget.height, radius: 0),
             ),
             if (_index > 0)
               Positioned(
@@ -445,17 +666,17 @@ class _NewsCarouselState extends State<NewsCarousel> {
               top: 10,
               right: 10,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0x991D1015),
-                  borderRadius: BorderRadius.circular(999),
+                  color: const Color(0xB309090B),
+                  borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
                   '${_index + 1}/${imgs.length}',
-                  style: const TextStyle(
+                  style: GoogleFonts.inter(
                     color: Colors.white,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -471,14 +692,11 @@ class _NewsCarouselState extends State<NewsCarousel> {
                   (i) => AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     margin: const EdgeInsets.symmetric(horizontal: 3),
-                    width: i == _index ? 18 : 6,
-                    height: 6,
+                    width: i == _index ? 16 : 6,
+                    height: 5,
                     decoration: BoxDecoration(
                       color: i == _index ? Colors.white : Colors.white54,
                       borderRadius: BorderRadius.circular(999),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black26, blurRadius: 2),
-                      ],
                     ),
                   ),
                 ),
@@ -503,10 +721,15 @@ class LoadError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.cloud_off, size: 42, color: primaryActionColor(context)),
+          Icon(Icons.cloud_off_outlined, size: 36, color: mutedColor(context)),
           const SizedBox(height: 12),
-          Text('$error', textAlign: TextAlign.center),
-          TextButton(onPressed: retry, child: const Text('Coba lagi')),
+          Text(
+            '$error'.replaceFirst('Exception: ', ''),
+            textAlign: TextAlign.center,
+            style: bodyStyle(context, color: mutedColor(context), height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: retry, child: const Text('Coba lagi')),
         ],
       ),
     ),
@@ -517,24 +740,31 @@ class NewsCard extends StatelessWidget {
   final Json article;
   final VoidCallback onTap;
   final bool featured;
-  const NewsCard(this.article, this.onTap, {super.key, this.featured = false});
+  final bool fullBleed;
+  const NewsCard(
+    this.article,
+    this.onTap, {
+    super.key,
+    this.featured = false,
+    this.fullBleed = false,
+  });
 
-  Widget _thumb(double height) {
+  Widget _thumb(double height, {double radius = 10}) {
     final imgs = articleImages(article);
     final cover = imgs.isEmpty ? '' : imgs.first;
-    final image = NewsImage(cover, height: height);
+    final image = NewsImage(cover, height: height, radius: radius);
     if (imgs.length <= 1) return image;
     return Stack(
       children: [
         image,
         Positioned(
-          right: 6,
-          bottom: 6,
+          right: 8,
+          bottom: 8,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: const Color(0xAA1D1015),
-              borderRadius: BorderRadius.circular(999),
+              color: const Color(0xB309090B),
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -547,9 +777,9 @@ class NewsCard extends StatelessWidget {
                 const SizedBox(width: 3),
                 Text(
                   '${imgs.length}',
-                  style: const TextStyle(
+                  style: GoogleFonts.inter(
                     color: Colors.white,
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -562,37 +792,52 @@ class NewsCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Card(
-    color: cardColor(context),
-    elevation: 0.5,
-    margin: const EdgeInsets.only(bottom: 12),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: featured
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _thumb(200),
-                  const SizedBox(height: 12),
-                  info(context),
-                ],
-              )
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: 102, child: _thumb(112)),
-                  const SizedBox(width: 12),
-                  Expanded(child: info(context)),
-                ],
-              ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final padX = fullBleed ? 18.0 : 0.0;
+    if (featured) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _thumb(220, radius: 0),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(padX, 14, padX, 18),
+                  child: _info(context),
+                ),
+              ],
+            ),
+          ),
+          const FDivider(),
+        ],
+      );
+    }
 
-  Widget info(BuildContext context) {
+    return Column(
+      children: [
+        InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: padX, vertical: 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _info(context)),
+                const SizedBox(width: 14),
+                SizedBox(width: 96, child: _thumb(96, radius: 8)),
+              ],
+            ),
+          ),
+        ),
+        const FDivider(),
+      ],
+    );
+  }
+
+  Widget _info(BuildContext context) {
     final excerpt = str(article['content'])
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
@@ -602,48 +847,70 @@ class NewsCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-          decoration: BoxDecoration(
-            color: softColor(context),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            str(article['category']).toUpperCase(),
-            style: TextStyle(
-              color: accentColor(context),
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    str(article['category']).toUpperCase(),
+                    style: GoogleFonts.inter(
+                      color: accentColor(context),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.9,
+                    ),
+                  ),
+                  if (isBreakingArticle(article)) breakingBadge(),
+                ],
+              ),
             ),
-          ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Bagikan berita',
+              child: InkWell(
+                onTap: () => showShareSheet(context, article),
+                borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: Icon(Icons.share_outlined, size: 16, color: muted),
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
           str(article['title']),
           maxLines: featured ? 3 : 2,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: featured ? 21 : 15.5,
-            fontWeight: FontWeight.w800,
-            color: titleColor(context),
-            height: 1.25,
+          style: headingStyle(
+            context,
+            size: featured ? 22 : 16,
+            weight: featured ? FontWeight.w800 : FontWeight.w700,
+            height: featured ? 1.15 : 1.25,
+            letterSpacing: featured ? -0.5 : -0.3,
           ),
         ),
         if (excerpt.isNotEmpty) ...[
-          const SizedBox(height: 5),
+          const SizedBox(height: 6),
           Text(
             excerpt,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: featured ? 13.5 : 12.5,
+            style: bodyStyle(
+              context,
+              size: featured ? 13.5 : 12.5,
               color: muted,
-              height: 1.4,
+              height: 1.45,
             ),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -651,23 +918,30 @@ class NewsCard extends StatelessWidget {
                 '${str(article['author'])} • $time',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, color: muted),
+                style: bodyStyle(context, size: 11.5, color: muted),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             ReadCheckIcon(newsId: article['id']),
+            Icon(Icons.visibility_outlined, size: 13, color: muted),
+            const SizedBox(width: 3),
+            Text(
+              '${number(article['views'])}',
+              style: bodyStyle(context, size: 11.5, color: muted),
+            ),
+            const SizedBox(width: 7),
             Icon(Icons.thumb_up_alt_outlined, size: 13, color: muted),
             const SizedBox(width: 3),
             Text(
               '${article['likes'] ?? 0}',
-              style: TextStyle(fontSize: 11.5, color: muted),
+              style: bodyStyle(context, size: 11.5, color: muted),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 7),
             Icon(Icons.chat_bubble_outline_rounded, size: 13, color: muted),
             const SizedBox(width: 3),
             Text(
               '${article['comment_count'] ?? 0}',
-              style: TextStyle(fontSize: 11.5, color: muted),
+              style: bodyStyle(context, size: 11.5, color: muted),
             ),
           ],
         ),
@@ -681,16 +955,9 @@ const _shareWebBase = String.fromEnvironment('WEB_URL', defaultValue: '');
 String buildArticleLink(Json article) {
   final id = number(article['id']);
   final webBase = _shareWebBase.trim().replaceAll(RegExp(r'/+$'), '');
-  if (webBase.isNotEmpty) {
-    return id > 0 ? '$webBase/berita/$id' : webBase;
-  }
+  if (webBase.isNotEmpty) return id > 0 ? '$webBase/berita/$id' : webBase;
   return Uri.parse(Api.base)
-      .replace(
-        queryParameters: {
-          'action': 'articles',
-          if (id > 0) 'id': '$id',
-        },
-      )
+      .replace(queryParameters: {'action': 'articles', if (id > 0) 'id': '$id'})
       .toString();
 }
 
@@ -716,15 +983,11 @@ String buildArticleShareText(
   final author = str(article['author']).trim();
   final date = formatShareDate(str(article['created_at']));
   final link = buildArticleLink(article);
-
-  final header = category.isNotEmpty
-      ? '[${category.toUpperCase()}] $title'
-      : title;
-  final metaParts = [
+  final header = category.isNotEmpty ? '[${category.toUpperCase()}] $title' : title;
+  final meta = [
     if (author.isNotEmpty) 'Oleh $author',
     if (date.isNotEmpty) date,
-  ];
-  final meta = metaParts.join(' • ');
+  ].join(' • ');
 
   final rawContent = str(article['content']).trim();
   String body = rawContent;
@@ -751,19 +1014,6 @@ String buildArticleShareText(
   ].join('\n');
 }
 
-void _showShareToast(BuildContext context, String msg) {
-  final messenger = ScaffoldMessenger.of(context);
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
-    SnackBar(
-      backgroundColor: isDark(context) ? darkSoft : ink,
-      content: Text(msg, style: const TextStyle(color: Colors.white)),
-      duration: const Duration(seconds: 2),
-      behavior: SnackBarBehavior.floating,
-    ),
-  );
-}
-
 Future<void> _copyShareText(
   BuildContext context,
   String text,
@@ -771,8 +1021,7 @@ Future<void> _copyShareText(
 ) async {
   try {
     await Clipboard.setData(ClipboardData(text: text));
-    if (!context.mounted) return;
-    _showShareToast(context, '$label disalin ke clipboard');
+    if (context.mounted) notice(context, '$label disalin ke clipboard');
   } catch (e) {
     if (context.mounted) notice(context, 'Gagal menyalin teks: $e');
   }
@@ -788,19 +1037,15 @@ Future<void> _openExternalShare(
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched) {
       await Clipboard.setData(ClipboardData(text: fallbackText));
-      if (!context.mounted) return;
-      _showShareToast(
-        context,
-        '$appName tidak tersedia, teks disalin ke clipboard',
-      );
+      if (context.mounted) {
+        notice(context, '$appName tidak tersedia, teks disalin ke clipboard');
+      }
     }
   } catch (_) {
     await Clipboard.setData(ClipboardData(text: fallbackText));
-    if (!context.mounted) return;
-    _showShareToast(
-      context,
-      'Gagal membuka $appName, teks disalin ke clipboard',
-    );
+    if (context.mounted) {
+      notice(context, 'Gagal membuka $appName, teks disalin ke clipboard');
+    }
   }
 }
 
@@ -813,8 +1058,9 @@ Future<void> _shareSystem(BuildContext context, Json article) async {
     );
   } catch (_) {
     await Clipboard.setData(ClipboardData(text: text));
-    if (!context.mounted) return;
-    _showShareToast(context, 'Share sistem gagal, teks disalin ke clipboard');
+    if (context.mounted) {
+      notice(context, 'Share sistem gagal, teks disalin ke clipboard');
+    }
   }
 }
 
@@ -826,16 +1072,8 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
   final link = buildArticleLink(article);
   final summaryWithLink = buildArticleShareText(article, includeLink: true);
   final summaryNoLink = buildArticleShareText(article, includeLink: false);
-  final fullWithLink = buildArticleShareText(
-    article,
-    full: true,
-    includeLink: true,
-  );
-  final fullNoLink = buildArticleShareText(
-    article,
-    full: true,
-    includeLink: false,
-  );
+  final fullWithLink = buildArticleShareText(article, full: true, includeLink: true);
+  final fullNoLink = buildArticleShareText(article, full: true, includeLink: false);
   final xHeader = previewCategory.isNotEmpty
       ? '[${previewCategory.toUpperCase()}] $previewTitle'
       : previewTitle;
@@ -849,9 +1087,6 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
     builder: (sheet) => SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
@@ -862,34 +1097,27 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'Bagikan berita',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: titleColor(sheet),
-                    ),
-                  ),
+                  child: Text('Bagikan berita', style: headingStyle(sheet, size: 19)),
                 ),
                 IconButton(
                   tooltip: 'Tutup',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => Navigator.pop(sheet),
-                  icon: const Icon(Icons.close_rounded),
+                  icon: const Icon(Icons.close_rounded, size: 20),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: paperColor(sheet),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: borderColor(sheet)),
               ),
               child: Row(
                 children: [
-                  SizedBox(width: 64, child: NewsImage(cover, height: 52)),
+                  SizedBox(width: 60, child: NewsImage(cover, height: 50, radius: 8)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -898,25 +1126,20 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                         if (previewCategory.isNotEmpty) ...[
                           Text(
                             previewCategory.toUpperCase(),
-                            style: TextStyle(
+                            style: GoogleFonts.inter(
                               color: accentColor(sheet),
                               fontSize: 10,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.8,
                             ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                         ],
                         Text(
                           previewTitle,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: titleColor(sheet),
-                            height: 1.3,
-                          ),
+                          style: headingStyle(sheet, size: 13.5, weight: FontWeight.w700, height: 1.25),
                         ),
                       ],
                     ),
@@ -927,9 +1150,10 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
             const SizedBox(height: 16),
             Text(
               'Bagikan ke',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+              style: bodyStyle(
+                sheet,
+                size: 12.5,
+                weight: FontWeight.w600,
                 color: mutedColor(sheet),
               ),
             ),
@@ -941,7 +1165,10 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                 children: [
                   _ShareAppItem(
                     label: 'WhatsApp',
-                    iconWidget: const _WhatsAppBadge(),
+                    iconWidget: const _BrandBadge(
+                      color: Color(0xFF25D366),
+                      child: Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 22),
+                    ),
                     onTap: () => runAfterClose(
                       sheet,
                       () => _openExternalShare(
@@ -957,20 +1184,13 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                     label: 'Telegram',
                     iconWidget: const _BrandBadge(
                       color: Color(0xFF229ED9),
-                      child: Icon(
-                        Icons.send_rounded,
-                        color: Colors.white,
-                        size: 22,
-                      ),
+                      child: Icon(Icons.send_rounded, color: Colors.white, size: 20),
                     ),
                     onTap: () => runAfterClose(
                       sheet,
                       () => _openExternalShare(
                         context,
-                        Uri.https('t.me', '/share/url', {
-                          'url': link,
-                          'text': summaryNoLink,
-                        }),
+                        Uri.https('t.me', '/share/url', {'url': link, 'text': summaryNoLink}),
                         appName: 'Telegram',
                         fallbackText: summaryWithLink,
                       ),
@@ -981,20 +1201,13 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                     label: 'Facebook',
                     iconWidget: const _BrandBadge(
                       color: Color(0xFF1877F2),
-                      child: Icon(
-                        Icons.facebook_rounded,
-                        color: Colors.white,
-                        size: 26,
-                      ),
+                      child: Icon(Icons.facebook_rounded, color: Colors.white, size: 24),
                     ),
                     onTap: () => runAfterClose(
                       sheet,
                       () => _openExternalShare(
                         context,
-                        Uri.https('www.facebook.com', '/sharer/sharer.php', {
-                          'u': link,
-                          'quote': xHeader,
-                        }),
+                        Uri.https('www.facebook.com', '/sharer/sharer.php', {'u': link, 'quote': xHeader}),
                         appName: 'Facebook',
                         fallbackText: summaryWithLink,
                       ),
@@ -1004,24 +1217,17 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                   _ShareAppItem(
                     label: 'X',
                     iconWidget: const _BrandBadge(
-                      color: Color(0xFF0F172A),
+                      color: Color(0xFF09090B),
                       child: Text(
                         'X',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                        ),
+                        style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900),
                       ),
                     ),
                     onTap: () => runAfterClose(
                       sheet,
                       () => _openExternalShare(
                         context,
-                        Uri.https('x.com', '/intent/tweet', {
-                          'text': xHeader,
-                          'url': link,
-                        }),
+                        Uri.https('x.com', '/intent/tweet', {'text': xHeader, 'url': link}),
                         appName: 'X',
                         fallbackText: summaryWithLink,
                       ),
@@ -1032,11 +1238,7 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                     label: 'Email',
                     iconWidget: const _BrandBadge(
                       color: Color(0xFFEA4335),
-                      child: Icon(
-                        Icons.mail_outline_rounded,
-                        color: Colors.white,
-                        size: 23,
-                      ),
+                      child: Icon(Icons.mail_outline_rounded, color: Colors.white, size: 21),
                     ),
                     onTap: () => runAfterClose(
                       sheet,
@@ -1044,8 +1246,7 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                         context,
                         Uri(
                           scheme: 'mailto',
-                          query:
-                              'subject=${Uri.encodeComponent(previewTitle)}'
+                          query: 'subject=${Uri.encodeComponent(previewTitle)}'
                               '&body=${Uri.encodeComponent(fullWithLink)}',
                         ),
                         appName: 'Email',
@@ -1056,13 +1257,10 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                   const SizedBox(width: 6),
                   _ShareAppItem(
                     label: 'Salin link',
-                    iconWidget: const _BrandBadge(
-                      color: cherrySoft,
-                      child: Icon(
-                        Icons.link_rounded,
-                        color: blue,
-                        size: 24,
-                      ),
+                    iconWidget: _BrandBadge(
+                      color: softColor(sheet),
+                      border: borderColor(sheet),
+                      child: Icon(Icons.link_rounded, color: titleColor(sheet), size: 21),
                     ),
                     onTap: () => runAfterClose(
                       sheet,
@@ -1072,13 +1270,10 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                   const SizedBox(width: 6),
                   _ShareAppItem(
                     label: 'Salin isi',
-                    iconWidget: const _BrandBadge(
-                      color: cherrySoft,
-                      child: Icon(
-                        Icons.article_outlined,
-                        color: blue,
-                        size: 23,
-                      ),
+                    iconWidget: _BrandBadge(
+                      color: softColor(sheet),
+                      border: borderColor(sheet),
+                      child: Icon(Icons.article_outlined, color: titleColor(sheet), size: 20),
                     ),
                     onTap: () => runAfterClose(
                       sheet,
@@ -1088,12 +1283,12 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
                   const SizedBox(width: 6),
                   _ShareAppItem(
                     label: 'Lainnya',
-                    iconWidget: const _BrandBadge(
-                      color: cherryDeep,
+                    iconWidget: _BrandBadge(
+                      color: titleColor(sheet),
                       child: Icon(
                         Icons.more_horiz_rounded,
-                        color: Colors.white,
-                        size: 24,
+                        color: isDark(sheet) ? ink : Colors.white,
+                        size: 22,
                       ),
                     ),
                     onTap: () => runAfterClose(
@@ -1113,35 +1308,21 @@ Future<void> showShareSheet(BuildContext context, Json article) async {
 
 class _BrandBadge extends StatelessWidget {
   final Color color;
+  final Color? border;
   final Widget child;
-  const _BrandBadge({required this.color, required this.child});
+  const _BrandBadge({required this.color, required this.child, this.border});
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 50,
-    height: 50,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    width: 46,
+    height: 46,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: border == null ? null : Border.all(color: border!),
+    ),
     alignment: Alignment.center,
     child: child,
-  );
-}
-
-class _WhatsAppBadge extends StatelessWidget {
-  const _WhatsAppBadge();
-
-  @override
-  Widget build(BuildContext context) => const _BrandBadge(
-    color: Color(0xFF25D366),
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 25),
-        Padding(
-          padding: EdgeInsets.only(bottom: 3),
-          child: Icon(Icons.phone_rounded, color: Color(0xFF25D366), size: 12),
-        ),
-      ],
-    ),
   );
 }
 
@@ -1149,7 +1330,6 @@ class _ShareAppItem extends StatelessWidget {
   final String label;
   final Widget iconWidget;
   final VoidCallback onTap;
-
   const _ShareAppItem({
     required this.label,
     required this.iconWidget,
@@ -1158,9 +1338,9 @@ class _ShareAppItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 68,
+    width: 64,
     child: InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
@@ -1174,11 +1354,7 @@ class _ShareAppItem extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: titleColor(context),
-              ),
+              style: bodyStyle(context, size: 11, weight: FontWeight.w500),
             ),
           ],
         ),
@@ -1206,31 +1382,12 @@ class PaginationBar extends StatelessWidget {
   });
 
   List<int?> _visiblePages() {
-    if (totalPages <= 5) {
-      return List.generate(totalPages, (i) => i + 1);
-    }
-    if (currentPage <= 3) {
-      return [1, 2, 3, 4, null, totalPages];
-    }
+    if (totalPages <= 5) return List.generate(totalPages, (i) => i + 1);
+    if (currentPage <= 3) return [1, 2, 3, 4, null, totalPages];
     if (currentPage >= totalPages - 2) {
-      return [
-        1,
-        null,
-        totalPages - 3,
-        totalPages - 2,
-        totalPages - 1,
-        totalPages,
-      ];
+      return [1, null, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
     }
-    return [
-      1,
-      null,
-      currentPage - 1,
-      currentPage,
-      currentPage + 1,
-      null,
-      totalPages,
-    ];
+    return [1, null, currentPage - 1, currentPage, currentPage + 1, null, totalPages];
   }
 
   Widget _navButton(
@@ -1240,30 +1397,25 @@ class PaginationBar extends StatelessWidget {
     required VoidCallback? onTap,
   }) {
     final enabled = onTap != null;
-    final dark = isDark(context);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: enabled
-            ? cardColor(context)
-            : (dark ? darkPaper : const Color(0xFFF3ECEE)),
-        borderRadius: BorderRadius.circular(10),
+        color: enabled ? cardColor(context) : softColor(context),
+        borderRadius: BorderRadius.circular(8),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           onTap: onTap,
           child: Container(
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(color: borderColor(context)),
             ),
             child: Icon(
               icon,
-              size: 20,
-              color: enabled
-                  ? primaryActionColor(context)
-                  : subtleColor(context),
+              size: 18,
+              color: enabled ? titleColor(context) : subtleColor(context),
             ),
           ),
         ),
@@ -1273,11 +1425,14 @@ class PaginationBar extends StatelessWidget {
 
   Widget _pageButton(BuildContext context, int page) {
     final active = page == currentPage;
+    final fg = titleColor(context);
+    final primary = primaryActionColor(context);
+    final activeText = isDark(context) ? ink : Colors.white;
     return Material(
-      color: active ? cherryPrimary : cardColor(context),
-      borderRadius: BorderRadius.circular(10),
+      color: active ? primary : cardColor(context),
+      borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         onTap: active ? null : () => onPageChanged(page),
         child: Container(
           constraints: const BoxConstraints(minWidth: 34),
@@ -1285,17 +1440,15 @@ class PaginationBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: active ? cherryPrimary : borderColor(context),
-            ),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: active ? primary : borderColor(context)),
           ),
           child: Text(
             '$page',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-              color: active ? Colors.white : titleColor(context),
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: active ? activeText : fg,
             ),
           ),
         ),
@@ -1306,22 +1459,21 @@ class PaginationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pages = _visiblePages();
-    final dark = isDark(context);
-    final barBg = dark ? const Color(0xFF1C0F14) : const Color(0xFFFAF1F3);
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             'Menampilkan ${startIndex + 1}–$endIndex dari $totalItems $itemLabel',
-            style: TextStyle(
-              fontSize: 11.5,
+            style: bodyStyle(
+              context,
+              size: 11.5,
+              weight: FontWeight.w500,
               color: mutedColor(context),
-              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
@@ -1344,10 +1496,7 @@ class PaginationBar extends StatelessWidget {
                       child: Text(
                         '...',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: subtleColor(context),
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: bodyStyle(context, color: subtleColor(context)),
                       ),
                     )
                   else
@@ -1370,22 +1519,16 @@ class PaginationBar extends StatelessWidget {
     );
 
     if (!pinned) {
-      return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 10),
-        decoration: BoxDecoration(
-          color: barBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: borderColor(context)),
-        ),
-        child: content,
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: EditorialCard(padding: EdgeInsets.zero, child: content),
       );
     }
 
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: barBg,
+        color: cardColor(context),
         border: Border(top: BorderSide(color: borderColor(context))),
       ),
       child: SafeArea(top: false, child: content),

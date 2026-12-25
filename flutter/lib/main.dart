@@ -1,20 +1,21 @@
 import 'dart:ui';
-
 import 'package:flutter/foundation.dart';
+import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
-
-import 'api.dart';
-import 'ui.dart';
-import 'reader.dart';
-import 'auth.dart';
 import 'admin.dart';
+import 'api.dart';
+import 'auth.dart';
 import 'member.dart';
+import 'prefs.dart';
 import 'read_tracker.dart';
+import 'reader.dart';
+import 'ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadThemeMode();
   await ReadTracker.init();
+  await AppPrefs.init();
   runApp(const NewsHub());
 }
 
@@ -31,25 +32,32 @@ class NewsHub extends StatelessWidget {
 
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: themeModeNotifier,
-      builder: (_, mode, _) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'NewsHub',
-        theme: newsTheme,
-        darkTheme: newsDarkTheme,
-        themeMode: mode,
-        scrollBehavior: const MaterialScrollBehavior().copyWith(
-          dragDevices: {
-            PointerDeviceKind.touch,
-            PointerDeviceKind.mouse,
-            PointerDeviceKind.trackpad,
+      builder: (_, mode, _) {
+        final fTheme =
+            mode == ThemeMode.dark ? newsFThemeDark : newsFThemeLight;
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'NewsHub',
+          theme: newsTheme,
+          darkTheme: newsDarkTheme,
+          themeMode: mode,
+          scrollBehavior: const MaterialScrollBehavior().copyWith(
+            dragDevices: {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.trackpad,
+            },
+          ),
+          builder: (context, child) {
+            final themed = FTheme(
+              data: fTheme,
+              child: child ?? const SizedBox.shrink(),
+            );
+            return isDesktop ? PhoneFrame(child: themed) : themed;
           },
-        ),
-        builder: isDesktop
-            ? (context, child) =>
-                  PhoneFrame(child: child ?? const SizedBox.shrink())
-            : null,
-        home: const Hub(),
-      ),
+          home: const Hub(),
+        );
+      },
     );
   }
 }
@@ -84,13 +92,13 @@ class _HubState extends State<Hub> {
 
   Future<void> _initSession() async {
     await api.restoreSession();
-    if (api.member) {
-      await _refreshUnread();
-    }
+    InterestPrefs.syncCurrentUser();
+    if (api.member) await _refreshUnread();
     if (mounted) setState(() => booting = false);
   }
 
   void changed() {
+    InterestPrefs.syncCurrentUser();
     if (mounted) setState(() => tab = 0);
     _refreshUnread();
   }
@@ -102,13 +110,20 @@ class _HubState extends State<Hub> {
     );
     if (ok == true) {
       changed();
+      if (mounted && api.member && !InterestPrefs.isDone()) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const OnboardingTopicsPage(isOnboarding: true),
+          ),
+        );
+      }
       return true;
     }
     return false;
   }
 
   Future<void> openArticle(BuildContext c, int id) async {
-    ReadTracker.markAsRead(id);
     await Navigator.push(
       c,
       MaterialPageRoute(builder: (_) => InteractiveDetail(id, login: login)),
@@ -132,6 +147,24 @@ class _HubState extends State<Hub> {
     }
   }
 
+  void _openMembers() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: const Text('Member'),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Container(height: 1, color: borderColor(context)),
+            ),
+          ),
+          body: const ManagePage('members'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (booting) {
@@ -140,13 +173,12 @@ class _HubState extends State<Hub> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.newspaper_rounded,
-                size: 52,
-                color: titleColor(context),
-              ),
+              Text('NewsHub.', style: headingStyle(context, size: 28)),
               const SizedBox(height: 16),
-              const CircularProgressIndicator(),
+              const SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
             ],
           ),
         ),
@@ -161,14 +193,17 @@ class _HubState extends State<Hub> {
     }
 
     if (api.admin) {
-      add(const Dashboard(), Icons.dashboard_outlined, 'Dashboard');
-      add(const ManagePage('articles'), Icons.newspaper, 'Berita');
-      add(const ManagePage('categories'), Icons.category_outlined, 'Kategori');
       add(
-        const ManagePage('moderation'),
-        Icons.chat_bubble_outline,
-        'Komentar',
+        Dashboard(
+          onNavigateTab: (i) => setState(() => tab = i),
+          onOpenMembers: _openMembers,
+        ),
+        Icons.dashboard_outlined,
+        'Dashboard',
       );
+      add(const ManagePage('articles'), Icons.article_outlined, 'Berita');
+      add(const ManagePage('categories'), Icons.tag_outlined, 'Kategori');
+      add(const ManagePage('moderation'), Icons.chat_bubble_outline, 'Komentar');
       add(
         ProfilePage(
           changed: changed,
@@ -188,7 +223,11 @@ class _HubState extends State<Hub> {
       );
       if (api.member) {
         add(
-          ReaderPage(openArticle: openArticle, saved: true),
+          ReaderPage(
+            openArticle: openArticle,
+            saved: true,
+            onExplore: () => setState(() => tab = 1),
+          ),
           Icons.bookmark_border,
           'Tersimpan',
         );
@@ -207,13 +246,35 @@ class _HubState extends State<Hub> {
       } else {
         add(
           Center(
-            child: FilledButton.icon(
-              onPressed: login,
-              icon: const Icon(Icons.login),
-              label: const Text('Login / Register'),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: EditorialCard(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Masuk ke NewsHub', style: headingStyle(context, size: 20)),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Simpan berita pilihan, atur topik favorit, dan ikut berdiskusi.',
+                      textAlign: TextAlign.center,
+                      style: bodyStyle(context, color: mutedColor(context), height: 1.45),
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: login,
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text('Login / Register'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-          Icons.login,
+          Icons.login_rounded,
           'Masuk',
         );
       }
@@ -222,94 +283,112 @@ class _HubState extends State<Hub> {
     final selected = tab < pages.length ? tab : 0;
     final dark = isDark(context);
     final memberName = str(api.user?['name']).trim();
+    final isReaderTab = !api.admin && (selected < 2 || (api.member && selected == 2));
+    final showGreeting = api.member && selected < 3 && memberName.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'NewsHub.',
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            fontSize: 28,
-            letterSpacing: -1,
+        toolbarHeight: showGreeting ? 44 : kToolbarHeight,
+        titleSpacing: 18,
+        title: Text.rich(
+          TextSpan(
+            text: 'NewsHub',
+            style: headingStyle(context, size: 23, letterSpacing: -0.7),
+            children: [
+              TextSpan(
+                text: '.',
+                style: headingStyle(
+                  context,
+                  size: 25,
+                  color: accentColor(context),
+                  letterSpacing: -0.7,
+                ),
+              ),
+            ],
           ),
         ),
         actions: [
-          if (api.member)
+          if (isReaderTab)
+            IconButton(
+              tooltip: 'Cari berita',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ArticleSearchPage(
+                    openArticle: openArticle,
+                    savedOnly: api.member && selected == 2,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.search_rounded, size: 22),
+            ),
+          IconButton(
+            tooltip: dark ? 'Mode Terang' : 'Mode Gelap',
+            onPressed: () => toggleThemeMode(),
+            icon: Icon(
+              dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 21,
+            ),
+          ),
+          if (!api.admin)
             IconButton(
               tooltip: 'Notifikasi',
-              onPressed: openNotifications,
+              onPressed: () async {
+                if (api.member) {
+                  await openNotifications();
+                } else {
+                  final ok = await login();
+                  if (ok && mounted && api.member) await openNotifications();
+                }
+              },
               icon: Badge(
-                isLabelVisible: unreadNotif > 0,
-                backgroundColor: cherryPrimary,
+                isLabelVisible: api.member && unreadNotif > 0,
+                backgroundColor: dangerColor(context),
                 textColor: Colors.white,
                 label: Text(unreadNotif > 99 ? '99+' : '$unreadNotif'),
                 child: Icon(
-                  unreadNotif > 0
+                  api.member && unreadNotif > 0
                       ? Icons.notifications_rounded
                       : Icons.notifications_outlined,
+                  size: 22,
                 ),
               ),
             ),
           if (api.admin)
             IconButton(
               tooltip: 'Kelola member',
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => Scaffold(
-                    appBar: AppBar(title: const Text('Member')),
-                    body: const ManagePage('members'),
-                  ),
-                ),
-              ),
-              icon: const Icon(Icons.people_outline),
+              onPressed: _openMembers,
+              icon: const Icon(Icons.people_outline, size: 22),
             ),
-          IconButton(
-            tooltip: dark ? 'Mode Terang' : 'Mode Gelap',
-            onPressed: () => toggleThemeMode(),
-            icon: Icon(
-              dark ? Icons.light_mode_rounded : Icons.dark_mode_outlined,
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.only(right: 14),
-            child: Icon(Icons.newspaper_outlined),
-          ),
+          const SizedBox(width: 6),
         ],
+        bottom: showGreeting
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: borderColor(context)),
+              ),
       ),
       body: Column(
         children: [
-          if (api.member && selected < 3 && memberName.isNotEmpty)
+          if (showGreeting)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
               decoration: BoxDecoration(
-                color: softColor(context),
-                border: Border(
-                  bottom: BorderSide(color: borderColor(context)),
-                ),
+                color: cardColor(context),
+                border: Border(bottom: BorderSide(color: borderColor(context))),
               ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.waving_hand_rounded,
-                    size: 18,
-                    color: primaryActionColor(context),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Selamat datang, $memberName',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: titleColor(context),
-                      ),
-                    ),
-                  ),
-                ],
+              child: Text(
+                'Selamat datang, $memberName',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: bodyStyle(
+                  context,
+                  size: 12.5,
+                  weight: FontWeight.w500,
+                  color: mutedColor(context),
+                ),
               ),
             ),
           Expanded(
@@ -320,13 +399,18 @@ class _HubState extends State<Hub> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selected,
-        onDestinationSelected: (i) {
-          setState(() => tab = i);
-          if (api.member) _refreshUnread();
-        },
-        destinations: destinations,
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: borderColor(context))),
+        ),
+        child: NavigationBar(
+          selectedIndex: selected,
+          onDestinationSelected: (i) {
+            setState(() => tab = i);
+            if (api.member) _refreshUnread();
+          },
+          destinations: destinations,
+        ),
       ),
     );
   }
@@ -349,24 +433,14 @@ class PhoneFrame extends StatelessWidget {
           child: FittedBox(
             fit: BoxFit.contain,
             child: Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
-                color: const Color(0xFF421B29),
-                borderRadius: BorderRadius.circular(52),
-                border: Border.all(
-                  color: const Color(0x33D28B96),
-                  width: 2,
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black54,
-                    blurRadius: 40,
-                    offset: Offset(0, 20),
-                  ),
-                ],
+                color: const Color(0xFF2B151D),
+                borderRadius: BorderRadius.circular(50),
+                border: Border.all(color: const Color(0xFF4A2533), width: 1.5),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(40),
+                borderRadius: BorderRadius.circular(38),
                 child: SizedBox(
                   width: phoneSize.width,
                   height: phoneSize.height,
@@ -390,7 +464,7 @@ class PhoneFrame extends StatelessWidget {
                         child: IgnorePointer(
                           child: Center(
                             child: Container(
-                              width: 96,
+                              width: 92,
                               height: 22,
                               decoration: BoxDecoration(
                                 color: Colors.black,
@@ -407,7 +481,7 @@ class PhoneFrame extends StatelessWidget {
                         child: IgnorePointer(
                           child: Center(
                             child: Container(
-                              width: 120,
+                              width: 118,
                               height: 4,
                               decoration: BoxDecoration(
                                 color: Colors.black38,

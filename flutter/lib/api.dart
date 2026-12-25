@@ -31,8 +31,12 @@ class Api {
     return '$root$clean';
   }
 
-  Future<String> uploadImage(List<int> bytes, String filename) async {
-    final uri = Uri.parse(base).replace(queryParameters: {'action': 'upload'});
+  Future<Json> _uploadFile(
+    String action,
+    List<int> bytes,
+    String filename,
+  ) async {
+    final uri = Uri.parse(base).replace(queryParameters: {'action': action});
     final req = http.MultipartRequest('POST', uri);
     if (token != null) req.headers['X-Auth-Token'] = token!;
     req.files.add(
@@ -53,7 +57,39 @@ class Api {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('HTTP ${res.statusCode}: ${decoded['message']}');
     }
-    return str(decoded['url']);
+    return decoded;
+  }
+
+  Future<String> uploadImage(List<int> bytes, String filename) async =>
+      str((await _uploadFile('upload', bytes, filename))['url']);
+
+  Future<void> uploadAvatar(List<int> bytes, String filename) async {
+    final decoded = await _uploadFile('upload_avatar', bytes, filename);
+    user = Map<String, dynamic>.from(decoded['data'] as Map);
+  }
+
+  Future<void> removeAvatar() async {
+    final r = await request('DELETE', 'avatar');
+    user = Map<String, dynamic>.from(r['data'] as Map);
+  }
+
+  Future<void> updateName(String name) async {
+    final r = await request('PUT', 'profile', body: {'name': name});
+    user = Map<String, dynamic>.from(r['data'] as Map);
+  }
+
+  Future<int> changePassword(String currentPassword, String newPassword) async {
+    final r = await request(
+      'PUT',
+      'change_password',
+      body: {'current_password': currentPassword, 'new_password': newPassword},
+    );
+    return number(r['revoked_sessions']);
+  }
+
+  Future<int> logoutOtherSessions() async {
+    final r = await request('POST', 'logout_others');
+    return number(r['revoked_sessions']);
   }
 
   Future<void> restoreSession() async {
@@ -79,10 +115,15 @@ class Api {
     String action, {
     int? id,
     Json? body,
+    Map<String, String>? query,
   }) async {
-    final uri = Uri.parse(
-      base,
-    ).replace(queryParameters: {'action': action, if (id != null) 'id': '$id'});
+    final uri = Uri.parse(base).replace(
+      queryParameters: {
+        'action': action,
+        if (id != null) 'id': '$id',
+        ...?query,
+      },
+    );
     final req = http.Request(method, uri);
     req.headers['Content-Type'] = 'application/json';
     if (token != null) req.headers['X-Auth-Token'] = token!;
@@ -112,9 +153,16 @@ class Api {
         .toList();
   }
 
-  Future<Json> detail(int id) async => Map<String, dynamic>.from(
-    (await request('GET', 'articles', id: id))['data'] as Map,
-  );
+  Future<Json> detail(int id, {bool trackView = false}) async =>
+      Map<String, dynamic>.from(
+        (await request(
+              'GET',
+              'articles',
+              id: id,
+              query: trackView ? const {'track_view': '1'} : null,
+            ))['data']
+            as Map,
+      );
 
   Future<void> login(String email, String password) async {
     final r = await request(
@@ -166,6 +214,72 @@ class Api {
   Future<int> markNotificationRead([int? id]) async {
     final r = await request('PUT', 'notifications', id: id);
     return number(r['unread_count']);
+  }
+
+  Future<Json> reportComment(int commentId, String reason, String note) async =>
+      request(
+        'POST',
+        'comment_reports',
+        id: commentId,
+        body: {'reason': reason, 'note': note},
+      );
+
+  Future<List<Json>> commentReports() => list('comment_reports');
+
+  Future<void> updateReportStatus(int commentId, String status) async {
+    await request(
+      'PUT',
+      'comment_reports',
+      id: commentId,
+      body: {'status': status},
+    );
+  }
+
+  Future<void> setCommentStatus(int commentId, String status) async {
+    await request(
+      'PUT',
+      'comment_status',
+      id: commentId,
+      body: {'status': status},
+    );
+  }
+
+  Future<void> updateMemberStatus(
+    int userId, {
+    int? muteHours,
+    bool? isActive,
+  }) async {
+    await request(
+      'PUT',
+      'member_status',
+      id: userId,
+      body: {
+        'mute_hours': ?muteHours,
+        'is_active': ?isActive,
+      },
+    );
+  }
+
+  Future<({bool breakingEnabled, List<int> categoryIds})>
+  notificationPrefs() async {
+    final r = await request('GET', 'notification_prefs');
+    final data = Map<String, dynamic>.from(r['data'] as Map);
+    final raw = (data['category_ids'] as List?) ?? const [];
+    return (
+      breakingEnabled: data['breaking_enabled'] != false,
+      categoryIds: raw.map(number).where((id) => id > 0).toList(),
+    );
+  }
+
+  Future<void> saveNotificationPrefs({
+    required bool breakingEnabled,
+    required List<int> categoryIds,
+  }) async {
+    await request(
+      'PUT',
+      'notification_prefs',
+      body: {'breaking_enabled': breakingEnabled, 'category_ids': categoryIds},
+    );
   }
 }
 

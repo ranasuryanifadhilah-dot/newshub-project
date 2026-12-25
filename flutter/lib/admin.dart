@@ -1,18 +1,21 @@
 import 'dart:math' as math;
-import 'package:material_ui/material_ui.dart';
+import 'package:forui/forui.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
 import 'api.dart';
-import 'ui.dart';
 import 'reader.dart';
+import 'ui.dart';
 
 class Dashboard extends StatefulWidget {
-  const Dashboard({super.key});
+  final ValueChanged<int>? onNavigateTab;
+  final VoidCallback? onOpenMembers;
+  const Dashboard({super.key, this.onNavigateTab, this.onOpenMembers});
   @override
   State<Dashboard> createState() => _DashboardState();
 }
 
 class _DashboardState extends State<Dashboard> {
-  late Future<Json> future;
+  late Future<List<dynamic>> future;
 
   @override
   void initState() {
@@ -21,7 +24,10 @@ class _DashboardState extends State<Dashboard> {
   }
 
   void reload() {
-    future = api.request('GET', 'stats');
+    future = Future.wait([
+      api.request('GET', 'stats'),
+      api.list('articles'),
+    ]);
   }
 
   Future<void> refresh() async {
@@ -31,160 +37,228 @@ class _DashboardState extends State<Dashboard> {
     } catch (_) {}
   }
 
+  List<_ChartItem> _last7Days(List<Json> articles, Color barColor) {
+    const days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+    final today = DateTime.now();
+    final start = DateTime(today.year, today.month, today.day);
+    final counts = List<int>.filled(7, 0);
+    for (final a in articles) {
+      final dt = DateTime.tryParse(str(a['created_at']).replaceFirst(' ', 'T'));
+      if (dt == null) continue;
+      final local = dt.toLocal();
+      final d = DateTime(local.year, local.month, local.day);
+      final diff = start.difference(d).inDays;
+      if (diff >= 0 && diff < 7) counts[6 - diff]++;
+    }
+    return List.generate(7, (i) {
+      final day = start.subtract(Duration(days: 6 - i));
+      return _ChartItem(
+        label: days[day.weekday - 1],
+        value: counts[i],
+        color: barColor,
+      );
+    });
+  }
+
   @override
-  Widget build(BuildContext context) => FutureBuilder<Json>(
+  Widget build(BuildContext context) => FutureBuilder<List<dynamic>>(
     future: future,
     builder: (c, s) {
       if (s.connectionState != ConnectionState.done) {
         return const Center(child: CircularProgressIndicator());
       }
       if (s.hasError) return LoadError(s.error!, () => setState(reload));
-      final data = Map<String, dynamic>.from(s.data!['data'] as Map);
-      const keys = ['articles', 'categories', 'members', 'comments', 'reactions'];
-      const labels = ['Berita', 'Kategori', 'Member', 'Komentar', 'Reaksi'];
+      final statsResp = s.data![0] as Json;
+      final articles = s.data![1] as List<Json>;
+      final data = Map<String, dynamic>.from(statsResp['data'] as Map);
+
+      const keys = ['articles', 'categories', 'members', 'comments'];
+      const labels = ['Berita', 'Kategori', 'Member', 'Komentar'];
       const icons = [
-        Icons.newspaper,
-        Icons.category,
-        Icons.people,
+        Icons.article_outlined,
+        Icons.tag_outlined,
+        Icons.people_outline,
         Icons.chat_bubble_outline,
-        Icons.thumb_up_alt_outlined,
       ];
-      final barColors = [
-        cherryPrimary,
-        blue,
+      final taps = <VoidCallback?>[
+        widget.onNavigateTab == null ? null : () => widget.onNavigateTab!(1),
+        widget.onNavigateTab == null ? null : () => widget.onNavigateTab!(2),
+        widget.onOpenMembers,
+        widget.onNavigateTab == null ? null : () => widget.onNavigateTab!(3),
+      ];
+      final palette = [
+        titleColor(context),
+        accentColor(context),
         const Color(0xFF0D9488),
         const Color(0xFFD97706),
+        dangerColor(context),
         const Color(0xFF6366F1),
+        mutedColor(context),
       ];
-      final metrics = List.generate(
-        keys.length,
-        (i) => _ChartItem(
-          label: labels[i],
-          value: number(data[keys[i]]),
-          color: barColors[i],
-        ),
-      );
 
       final rawCats = (data['by_category'] as List?) ?? const [];
-      final catPalette = [
-        cherryPrimary,
-        blue,
-        cherryHighlight,
-        const Color(0xFF0D9488),
-        const Color(0xFFD97706),
-        const Color(0xFF6366F1),
-        const Color(0xFFEC4899),
-      ];
-      final catItems = <_ChartItem>[];
-      for (var i = 0; i < rawCats.length; i++) {
+      final catItems = List.generate(rawCats.length, (i) {
         final row = Map<String, dynamic>.from(rawCats[i] as Map);
-        catItems.add(
-          _ChartItem(
-            label: str(row['name']),
-            value: number(row['total']),
-            color: catPalette[i % catPalette.length],
-          ),
+        return _ChartItem(
+          label: str(row['name']),
+          value: number(row['total']),
+          color: palette[i % palette.length],
         );
-      }
-
+      });
+      final weeklyItems = _last7Days(articles, accentColor(context));
       final topArticles = ((data['top_articles'] as List?) ?? const [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      final openReports = number(data['open_reports']);
 
       return RefreshIndicator(
         onRefresh: refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 30),
           children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: isDark(context) ? darkSoft : ink,
-                borderRadius: BorderRadius.circular(24),
-                border: isDark(context)
-                    ? Border.all(color: darkBorder)
-                    : null,
-              ),
+            EditorialCard(
+              padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'REDAKSI / CONTROL CENTER',
-                    style: TextStyle(color: Colors.white70, letterSpacing: 1.2),
-                  ),
-                  const SizedBox(height: 12),
                   Text(
-                    'Halo, ${api.user?['name']}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
+                    'REDAKSI / CONTROL CENTER',
+                    style: bodyStyle(
+                      context,
+                      size: 10.5,
+                      weight: FontWeight.w700,
+                      color: accentColor(context),
+                      letterSpacing: 1.2,
                     ),
                   ),
-                  const Text(
-                    'Kelola konten dan komunitas NewsHub.',
-                    style: TextStyle(color: Colors.white70),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Halo, ${api.user?['name']}',
+                    style: headingStyle(context, size: 24),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Pantau performa konten dan moderasi komunitas NewsHub.',
+                    style: bodyStyle(
+                      context,
+                      size: 13,
+                      color: mutedColor(context),
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Ringkasan portal',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: titleColor(context),
+            if (openReports > 0) ...[
+              const SizedBox(height: 12),
+              EditorialCard(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                color: dangerColor(context).withValues(alpha: 0.06),
+                child: Row(
+                  children: [
+                    Icon(Icons.flag_rounded, color: dangerColor(context), size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$openReports komentar dilaporkan perlu ditinjau',
+                            style: bodyStyle(
+                              context,
+                              size: 13,
+                              weight: FontWeight.w700,
+                              color: dangerColor(context),
+                            ),
+                          ),
+                          Text(
+                            'Buka tab Komentar lalu pilih filter Dilaporkan.',
+                            style: bodyStyle(
+                              context,
+                              size: 11.5,
+                              color: mutedColor(context),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Muat ulang',
-                  onPressed: () => setState(reload),
-                  icon: const Icon(Icons.refresh),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            _PortalBarChartCard(items: metrics),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Text('Ringkasan portal', style: headingStyle(context, size: 18)),
             const SizedBox(height: 10),
             GridView.count(
               crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.25,
+              childAspectRatio: 1.55,
               children: List.generate(
                 keys.length,
-                (i) => Card(
-                  color: cardColor(context),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(icons[i], color: barColors[i]),
-                        Text(
-                          '${data[keys[i]]}',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
-                            color: titleColor(context),
+                (i) => EditorialCard(
+                  padding: EdgeInsets.zero,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: taps[i],
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  labels[i],
+                                  style: bodyStyle(
+                                    context,
+                                    size: 12,
+                                    weight: FontWeight.w500,
+                                    color: mutedColor(context),
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                icons[i],
+                                size: 17,
+                                color: mutedColor(context),
+                              ),
+                            ],
                           ),
-                        ),
-                        Text(
-                          labels[i],
-                          style: TextStyle(color: mutedColor(context)),
-                        ),
-                      ],
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${data[keys[i]]}',
+                                  style: headingStyle(context, size: 26),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: subtleColor(context),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
+            ),
+            const SizedBox(height: 12),
+            _BarChartCard(
+              title: 'Berita 7 Hari Terakhir',
+              subtitle:
+                  '${weeklyItems.fold<int>(0, (p, e) => p + e.value)} berita baru',
+              icon: Icons.calendar_today_outlined,
+              items: weeklyItems,
             ),
             const SizedBox(height: 12),
             _CategoryDonutCard(
@@ -221,178 +295,140 @@ class _ChartItem {
   });
 }
 
-class _PortalBarChartCard extends StatelessWidget {
+class _BarChartCard extends StatelessWidget {
+  final String title, subtitle;
+  final IconData icon;
   final List<_ChartItem> items;
-  const _PortalBarChartCard({required this.items});
+  const _BarChartCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.items,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final maxVal = items.fold<int>(
-      1,
-      (prev, e) => e.value > prev ? e.value : prev,
-    );
+    final maxVal = items.fold<int>(1, (p, e) => e.value > p ? e.value : p);
     final muted = mutedColor(context);
-    final titleInk = titleColor(context);
-
-    return Card(
-      color: cardColor(context),
-      elevation: 0.5,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return EditorialCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 17, color: muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(title, style: headingStyle(context, size: 15.5)),
+              ),
+              Text(subtitle, style: bodyStyle(context, size: 11.5, color: muted)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 146,
+            child: Column(
               children: [
-                Icon(
-                  Icons.bar_chart_rounded,
-                  size: 20,
-                  color: accentColor(context),
-                ),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'Grafik Ringkasan Portal',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                      color: titleInk,
-                    ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _BarGridPainter(borderColor(context)),
+                        ),
+                      ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: items.map((item) {
+                          final ratio = item.value / maxVal;
+                          return Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${item.value}',
+                                  style: bodyStyle(
+                                    context,
+                                    size: 11,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Flexible(
+                                  child: LayoutBuilder(
+                                    builder: (_, box) {
+                                      final h = item.value == 0
+                                          ? 3.0
+                                          : math.max(8.0, box.maxHeight * ratio);
+                                      return Align(
+                                        alignment: Alignment.bottomCenter,
+                                        child: Container(
+                                          width: 22,
+                                          height: h,
+                                          decoration: BoxDecoration(
+                                            color: item.value == 0
+                                                ? borderColor(context)
+                                                : item.color,
+                                            borderRadius:
+                                                const BorderRadius.vertical(
+                                                  top: Radius.circular(5),
+                                                ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ),
                 ),
-                Text(
-                  'Total entitas',
-                  style: TextStyle(fontSize: 11.5, color: muted),
+                const SizedBox(height: 8),
+                Row(
+                  children: items
+                      .map(
+                        (item) => Expanded(
+                          child: Text(
+                            item.label,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: bodyStyle(context, size: 11, color: muted),
+                          ),
+                        ),
+                      )
+                      .toList(),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: 1),
-              duration: const Duration(milliseconds: 650),
-              curve: Curves.easeOutCubic,
-              builder: (context, t, _) => SizedBox(
-                height: 168,
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: CustomPaint(
-                              painter: _BarGridPainter(
-                                gridColor: borderColor(context),
-                              ),
-                            ),
-                          ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: items.map((item) {
-                              final ratio = (item.value / maxVal) * t;
-                              return Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        '${item.value}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: titleInk,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Flexible(
-                                        child: LayoutBuilder(
-                                          builder: (_, box) {
-                                            final maxH = box.maxHeight;
-                                            final barH = item.value == 0
-                                                ? 4.0
-                                                : math.max(8.0, maxH * ratio);
-                                            return Align(
-                                              alignment: Alignment.bottomCenter,
-                                              child: Container(
-                                                width: 28,
-                                                height: barH,
-                                                decoration: BoxDecoration(
-                                                  color: item.value == 0
-                                                      ? item.color.withValues(
-                                                          alpha: 0.25,
-                                                        )
-                                                      : item.color,
-                                                  borderRadius:
-                                                      const BorderRadius.vertical(
-                                                        top: Radius.circular(8),
-                                                      ),
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: items
-                          .map(
-                            (item) => Expanded(
-                              child: Text(
-                                item.label,
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: muted,
-                                ),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _BarGridPainter extends CustomPainter {
-  final Color gridColor;
-  const _BarGridPainter({required this.gridColor});
+  final Color color;
+  const _BarGridPainter(this.color);
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = gridColor
+      ..color = color
       ..strokeWidth = 1;
-    const steps = 4;
-    for (var i = 0; i <= steps; i++) {
-      final y = (size.height / steps) * i;
+    for (var i = 0; i <= 3; i++) {
+      final y = (size.height / 3) * i;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _BarGridPainter oldDelegate) =>
-      oldDelegate.gridColor != gridColor;
+  bool shouldRepaint(covariant _BarGridPainter old) => old.color != color;
 }
 
 class _CategoryDonutCard extends StatelessWidget {
@@ -402,143 +438,112 @@ class _CategoryDonutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final titleInk = titleColor(context);
     final muted = mutedColor(context);
     final sum = items.fold<int>(0, (p, e) => p + e.value);
 
-    return Card(
-      color: cardColor(context),
-      elevation: 0.5,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return EditorialCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.pie_chart_outline_rounded, size: 18, color: muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Berita per Kategori',
+                  style: headingStyle(context, size: 15.5),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (items.isEmpty || sum == 0)
+            Text(
+              'Belum ada artikel pada kategori mana pun.',
+              style: bodyStyle(context, color: muted),
+            )
+          else
             Row(
               children: [
-                Icon(
-                  Icons.pie_chart_rounded,
-                  size: 20,
-                  color: accentColor(context),
+                SizedBox(
+                  width: 110,
+                  height: 110,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size.square(110),
+                        painter: _DonutPainter(
+                          items: items,
+                          total: sum,
+                          trackColor: softColor(context),
+                        ),
+                      ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$totalArticles',
+                            style: headingStyle(context, size: 21),
+                          ),
+                          Text(
+                            'Berita',
+                            style: bodyStyle(context, size: 11, color: muted),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 16),
                 Expanded(
-                  child: Text(
-                    'Distribusi Berita per Kategori',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                      color: titleInk,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: items.map((item) {
+                      final pct = ((item.value / sum) * 100).round();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 7),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 9,
+                              height: 9,
+                              decoration: BoxDecoration(
+                                color: item.color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: bodyStyle(
+                                  context,
+                                  size: 12.5,
+                                  weight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${item.value} ($pct%)',
+                              style: bodyStyle(
+                                context,
+                                size: 11.5,
+                                color: muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            if (items.isEmpty || sum == 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  'Belum ada artikel pada kategori mana pun.',
-                  style: TextStyle(color: muted),
-                ),
-              )
-            else
-              Row(
-                children: [
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 700),
-                    curve: Curves.easeOutCubic,
-                    builder: (context, t, _) => SizedBox(
-                      width: 118,
-                      height: 118,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          CustomPaint(
-                            size: const Size.square(118),
-                            painter: _DonutPainter(
-                              items: items,
-                              total: sum,
-                              progress: t,
-                              trackColor: softColor(context),
-                            ),
-                          ),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '$totalArticles',
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: titleInk,
-                                ),
-                              ),
-                              Text(
-                                'Berita',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: muted,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: items.map((item) {
-                        final pct = ((item.value / sum) * 100).round();
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 7),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: item.color,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  item.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: titleInk,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '${item.value} ($pct%)',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -547,62 +552,54 @@ class _CategoryDonutCard extends StatelessWidget {
 class _DonutPainter extends CustomPainter {
   final List<_ChartItem> items;
   final int total;
-  final double progress;
   final Color trackColor;
   const _DonutPainter({
     required this.items,
     required this.total,
-    required this.progress,
     required this.trackColor,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    const stroke = 18.0;
-    final radius = (math.min(size.width, size.height) - stroke) / 2;
+    final radius = (math.min(size.width, size.height) - 16) / 2;
     final rect = Rect.fromCircle(center: center, radius: radius);
-
-    final trackPaint = Paint()
-      ..color = trackColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke;
-    canvas.drawCircle(center, radius, trackPaint);
-
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 14,
+    );
     if (total <= 0) return;
-    var startAngle = -math.pi / 2;
-    final totalSweep = math.pi * 2 * progress;
-    var drawn = 0.0;
-
+    var start = -math.pi / 2;
     for (final item in items) {
       if (item.value <= 0) continue;
-      final fullSlice = (item.value / total) * math.pi * 2;
-      final remaining = totalSweep - drawn;
-      if (remaining <= 0) break;
-      final sweep = math.min(fullSlice, remaining);
-      final paint = Paint()
-        ..color = item.color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..strokeCap = StrokeCap.butt;
-      canvas.drawArc(rect, startAngle, sweep, false, paint);
-      startAngle += sweep;
-      drawn += sweep;
+      final sweep = (item.value / total) * (2 * math.pi);
+      canvas.drawArc(
+        rect,
+        start,
+        sweep,
+        false,
+        Paint()
+          ..color = item.color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 14,
+      );
+      start += sweep;
     }
   }
 
   @override
-  bool shouldRepaint(covariant _DonutPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.total != total ||
-      oldDelegate.trackColor != trackColor;
+  bool shouldRepaint(covariant _DonutPainter old) =>
+      old.total != total || old.trackColor != trackColor;
 }
 
 class _EngagementCard extends StatelessWidget {
   final int likes, dislikes, comments, bookmarks;
   final List<Json> topArticles;
   final ValueChanged<int> onOpenArticle;
-
   const _EngagementCard({
     required this.likes,
     required this.dislikes,
@@ -614,15 +611,10 @@ class _EngagementCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final titleInk = titleColor(context);
     final muted = mutedColor(context);
     final segments = [
-      _ChartItem(label: 'Like', value: likes, color: const Color(0xFF2563EB)),
-      _ChartItem(
-        label: 'Dislike',
-        value: dislikes,
-        color: const Color(0xFFDC2626),
-      ),
+      _ChartItem(label: 'Like', value: likes, color: accentColor(context)),
+      _ChartItem(label: 'Dislike', value: dislikes, color: dangerColor(context)),
       _ChartItem(
         label: 'Komentar',
         value: comments,
@@ -636,159 +628,139 @@ class _EngagementCard extends StatelessWidget {
     ];
     final total = segments.fold<int>(0, (p, e) => p + e.value);
     final maxScore = topArticles.fold<int>(1, (p, a) {
-      final score = number(a['likes']) + number(a['comments']);
+      final score =
+          number(a['views']) +
+          number(a['likes']) * 2 +
+          number(a['comments']) * 2;
       return score > p ? score : p;
     });
 
-    return Card(
-      color: cardColor(context),
-      elevation: 0.5,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.insights_rounded,
-                  size: 20,
-                  color: accentColor(context),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Interaksi Komunitas & Berita Populer',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                      color: titleInk,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: SizedBox(
-                height: 12,
-                child: total == 0
-                    ? ColoredBox(color: softColor(context))
-                    : Row(
-                        children: segments
-                            .where((s) => s.value > 0)
-                            .map(
-                              (s) => Expanded(
-                                flex: s.value,
-                                child: ColoredBox(
-                                  color: s.color,
-                                  child: const SizedBox.expand(),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              children: segments
-                  .map(
-                    (s) => Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 9,
-                          height: 9,
-                          decoration: BoxDecoration(
-                            color: s.color,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          '${s.label}: ${s.value}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                  .toList(),
-            ),
-            if (topArticles.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-              Text(
-                'Top Interaksi Berita',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: titleInk,
+    return EditorialCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.insights_rounded, size: 18, color: muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Interaksi & Berita Populer',
+                  style: headingStyle(context, size: 15.5),
                 ),
               ),
-              const SizedBox(height: 8),
-              ...topArticles.map((a) {
-                final aLikes = number(a['likes']);
-                final aComments = number(a['comments']);
-                final score = aLikes + aComments;
-                final ratio = score / maxScore;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => onOpenArticle(number(a['id'])),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                str(a['title']),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: titleInk,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '$aLikes like • $aComments kom',
-                              style: TextStyle(fontSize: 11, color: muted),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value: score == 0 ? 0.04 : ratio,
-                            minHeight: 7,
-                            backgroundColor: softColor(context),
-                            valueColor: AlwaysStoppedAnimation(
-                              accentColor(context),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
             ],
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              height: 10,
+              child: total == 0
+                  ? ColoredBox(color: softColor(context))
+                  : Row(
+                      children: segments
+                          .where((s) => s.value > 0)
+                          .map(
+                            (s) => Expanded(
+                              flex: s.value,
+                              child: ColoredBox(
+                                color: s.color,
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            children: segments
+                .map(
+                  (s) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: s.color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '${s.label}: ${s.value}',
+                        style: bodyStyle(context, size: 11.5, color: muted),
+                      ),
+                    ],
+                  ),
+                )
+                .toList(),
+          ),
+          if (topArticles.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const FDivider(),
+            const SizedBox(height: 12),
+            Text(
+              'Top Interaksi Berita',
+              style: bodyStyle(context, size: 12.5, weight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            ...topArticles.map((a) {
+              final aViews = number(a['views']);
+              final aLikes = number(a['likes']);
+              final aComments = number(a['comments']);
+              final score = aViews + aLikes * 2 + aComments * 2;
+              return InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => onOpenArticle(number(a['id'])),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              str(a['title']),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: bodyStyle(
+                                context,
+                                size: 12.5,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '$aViews view • $aLikes like • $aComments kom',
+                            style: bodyStyle(context, size: 11, color: muted),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: score == 0 ? 0.04 : score / maxScore,
+                          minHeight: 5,
+                          backgroundColor: softColor(context),
+                          valueColor: AlwaysStoppedAnimation(accentColor(context)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -803,11 +775,14 @@ class ManagePage extends StatefulWidget {
 
 class _ManagePageState extends State<ManagePage> {
   static const _itemsPerPage = 5;
+  static const _articlesPerPage = 8;
 
   late Future<List<Json>> future;
+  List<Json> _reports = const [];
   final searchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   String search = '';
+  String _modFilter = 'all';
   int _page = 1;
   bool busy = false;
 
@@ -847,6 +822,114 @@ class _ManagePageState extends State<ManagePage> {
 
   void reload() {
     future = api.list(widget.type);
+    if (moderation) {
+      api.commentReports().then((rows) {
+        if (mounted) setState(() => _reports = rows);
+      }).catchError((_) {});
+    }
+  }
+
+  bool _isMuted(Json row, String key) {
+    final dt = DateTime.tryParse(str(row[key]).replaceFirst(' ', 'T'));
+    return dt != null && dt.isAfter(DateTime.now());
+  }
+
+  Future<void> _dismissReport(Json rep) async {
+    setState(() => busy = true);
+    try {
+      await api.updateReportStatus(number(rep['comment_id']), 'dismissed');
+      if (mounted) {
+        notice(context, 'Laporan ditandai aman & komentar dipulihkan');
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _setCommentVisibility(int commentId, bool hide) async {
+    setState(() => busy = true);
+    try {
+      await api.setCommentStatus(commentId, hide ? 'hidden' : 'visible');
+      if (mounted) {
+        notice(context, hide ? 'Komentar disembunyikan' : 'Komentar dipulihkan');
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _setMemberMute(int userId, String name, int hours) async {
+    setState(() => busy = true);
+    try {
+      await api.updateMemberStatus(userId, muteHours: hours);
+      if (mounted) {
+        notice(
+          context,
+          hours > 0
+              ? '$name dibisukan selama $hours jam'
+              : 'Mute komentar $name dicabut',
+        );
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _setMemberActive(int userId, String name, bool active) async {
+    if (!active) {
+      final ok = await confirm(
+        context,
+        'Nonaktifkan akun?',
+        'Akun "$name" akan dikeluarkan dan tidak bisa login sampai diaktifkan kembali.',
+        confirmLabel: 'Nonaktifkan',
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() => busy = true);
+    try {
+      await api.updateMemberStatus(userId, isActive: active);
+      if (mounted) {
+        notice(
+          context,
+          active ? 'Akun $name diaktifkan' : 'Akun $name dinonaktifkan',
+        );
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _deleteReportedComment(Json rep) async {
+    final ok = await confirm(
+      context,
+      'Hapus komentar?',
+      'Komentar dari ${str(rep['comment_author'])} pada berita "${str(rep['article_title'])}" akan dihapus permanen.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await api.request('DELETE', 'comments', id: number(rep['comment_id']));
+      if (mounted) {
+        notice(context, 'Komentar berhasil dihapus');
+        setState(reload);
+      }
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> refresh() async {
@@ -911,9 +994,7 @@ class _ManagePageState extends State<ManagePage> {
         : moderation
         ? 'Komentar dari ${str(row['name'])} pada berita "${str(row['title'])}" akan dihapus permanen. Lanjutkan?'
         : 'Akun member "${str(row['name'])}" (${str(row['email'])}) akan dihapus permanen. Lanjutkan?';
-
-    final ok = await confirm(context, 'Hapus $label?', detail);
-    if (!ok || !mounted) return;
+    if (!await confirm(context, 'Hapus $label?', detail) || !mounted) return;
     setState(() => busy = true);
     try {
       await api.request(
@@ -944,7 +1025,7 @@ class _ManagePageState extends State<ManagePage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
           child: Column(
             children: [
               Row(
@@ -952,17 +1033,17 @@ class _ManagePageState extends State<ManagePage> {
                   Expanded(
                     child: Text(
                       'Kelola $label',
-                      style: TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.w800,
-                        color: titleColor(context),
-                      ),
+                      style: headingStyle(context, size: 23),
                     ),
                   ),
                   if (news || cats)
                     FilledButton.icon(
                       onPressed: busy ? null : () => edit(),
-                      icon: const Icon(Icons.add),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      icon: const Icon(Icons.add, size: 18),
                       label: const Text('Tambah'),
                     ),
                 ],
@@ -977,11 +1058,15 @@ class _ManagePageState extends State<ManagePage> {
                   }),
                   decoration: InputDecoration(
                     hintText: hint,
-                    prefixIcon: const Icon(Icons.search),
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: mutedColor(context),
+                    ),
                     suffixIcon: search.isNotEmpty
                         ? IconButton(
                             tooltip: 'Hapus pencarian',
-                            icon: const Icon(Icons.close_rounded),
+                            icon: const Icon(Icons.close_rounded, size: 19),
                             onPressed: () {
                               searchCtrl.clear();
                               setState(() {
@@ -994,185 +1079,496 @@ class _ManagePageState extends State<ManagePage> {
                   ),
                 ),
               ],
+              if (moderation) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Semua'),
+                      selected: _modFilter == 'all',
+                      onSelected: (_) => setState(() => _modFilter = 'all'),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(
+                        _reports.isEmpty
+                            ? 'Dilaporkan'
+                            : 'Dilaporkan (${_reports.length})',
+                      ),
+                      selected: _modFilter == 'reported',
+                      onSelected: (_) => setState(() => _modFilter = 'reported'),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
         Expanded(
-          child: FutureBuilder<List<Json>>(
-            future: future,
-            builder: (c, s) {
-              if (s.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (s.hasError) {
-                return LoadError(s.error!, () => setState(reload));
-              }
+          child: moderation && _modFilter == 'reported'
+              ? _buildReportsQueue(context, query)
+              : FutureBuilder<List<Json>>(
+                  future: future,
+                  builder: (c, s) {
+                    if (s.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (s.hasError) {
+                      return LoadError(s.error!, () => setState(reload));
+                    }
 
-              final all = s.data!;
-              final rows = searchable
-                  ? all.where((r) => _matches(r, query)).toList()
-                  : all;
+                    final all = s.data!;
+                    final rows = searchable
+                        ? all.where((r) => _matches(r, query)).toList()
+                        : all;
 
-              if (all.isEmpty) {
-                return RefreshIndicator(
-                  onRefresh: refresh,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      const SizedBox(height: 80),
-                      Center(child: Text('Belum ada data ${label.toLowerCase()}.')),
-                    ],
-                  ),
-                );
-              }
-
-              if (rows.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.search_off_rounded,
-                          size: 42,
-                          color: subtleColor(context),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          '$label tidak ditemukan untuk "${search.trim()}"',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: mutedColor(context)),
-                        ),
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            searchCtrl.clear();
-                            setState(() {
-                              search = '';
-                              _page = 1;
-                            });
-                          },
-                          icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('Reset pencarian'),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }
-
-              final totalPages = paginated
-                  ? (rows.length / _itemsPerPage).ceil()
-                  : 1;
-              final currentPage = paginated ? _page.clamp(1, totalPages) : 1;
-              final startIndex =
-                  paginated ? (currentPage - 1) * _itemsPerPage : 0;
-              final endIndex = paginated
-                  ? (startIndex + _itemsPerPage).clamp(0, rows.length)
-                  : rows.length;
-              final visibleRows =
-                  paginated ? rows.sublist(startIndex, endIndex) : rows;
-
-              final list = RefreshIndicator(
-                onRefresh: refresh,
-                child: ListView.builder(
-                  controller: paginated ? _scrollCtrl : null,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                  itemCount: visibleRows.length,
-                  itemBuilder: (c, i) {
-                    final row = visibleRows[i];
-                    final subtitleText = news
-                        ? '${str(row['category'])} • ${formatDateTime(str(row['created_at']))}'
-                        : moderation
-                        ? '${str(row['title'])}\n${str(row['comment'])}'
-                        : members
-                        ? str(row['email'])
-                        : '';
-
-                    return Card(
-                      color: cardColor(context),
-                      elevation: 0.5,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        onTap: news
-                            ? () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => BasicDetail(number(row['id'])),
-                                ),
-                              )
-                            : null,
-                        leading: Icon(
-                          news
-                              ? Icons.article_outlined
-                              : cats
-                              ? Icons.category_outlined
-                              : moderation
-                              ? Icons.chat_outlined
-                              : Icons.person_outline,
-                          color: accentColor(context),
-                        ),
-                        title: Text(
-                          str(news ? row['title'] : row['name']),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: subtitleText.isEmpty
-                            ? null
-                            : Text(
-                                subtitleText,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
+                    if (all.isEmpty) {
+                      return RefreshIndicator(
+                        onRefresh: refresh,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            const SizedBox(height: 80),
+                            Center(
+                              child: Text(
+                                'Belum ada data ${label.toLowerCase()}.',
+                                style: bodyStyle(context, color: mutedColor(context)),
                               ),
-                        trailing: PopupMenuButton<String>(
-                          enabled: !busy,
-                          onSelected: (v) {
-                            if (v == 'edit') {
-                              edit(row);
-                            } else {
-                              remove(row);
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            if (news || cats)
-                              const PopupMenuItem(
-                                value: 'edit',
-                                child: Text('Edit'),
-                              ),
-                            const PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Hapus'),
                             ),
                           ],
                         ),
+                      );
+                    }
+
+                    if (rows.isEmpty) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.search_off_rounded,
+                                size: 36,
+                                color: subtleColor(context),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                '$label tidak ditemukan untuk "${search.trim()}"',
+                                textAlign: TextAlign.center,
+                                style: bodyStyle(context, color: mutedColor(context)),
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  searchCtrl.clear();
+                                  setState(() {
+                                    search = '';
+                                    _page = 1;
+                                  });
+                                },
+                                icon: const Icon(Icons.refresh_rounded, size: 17),
+                                label: const Text('Reset pencarian'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
+                    final perPage = news ? _articlesPerPage : _itemsPerPage;
+                    final totalPages =
+                        paginated ? (rows.length / perPage).ceil() : 1;
+                    final currentPage =
+                        paginated ? _page.clamp(1, totalPages) : 1;
+                    final startIndex =
+                        paginated ? (currentPage - 1) * perPage : 0;
+                    final endIndex = paginated
+                        ? (startIndex + perPage).clamp(0, rows.length)
+                        : rows.length;
+                    final visibleRows =
+                        paginated ? rows.sublist(startIndex, endIndex) : rows;
+
+                    final list = RefreshIndicator(
+                      onRefresh: refresh,
+                      child: ListView.builder(
+                        controller: paginated ? _scrollCtrl : null,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                        itemCount: visibleRows.length,
+                        itemBuilder: (c, i) {
+                          final row = visibleRows[i];
+                          final subtitleText = news
+                              ? '${str(row['category'])} • ${formatDateTime(str(row['created_at']))}'
+                              : moderation
+                              ? '${str(row['title'])}\n${str(row['comment'])}'
+                              : members
+                              ? str(row['email'])
+                              : '';
+
+                          return EditorialCard(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: EdgeInsets.zero,
+                            child: ListTile(
+                              onTap: news
+                                  ? () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            BasicDetail(number(row['id'])),
+                                      ),
+                                    )
+                                  : null,
+                              leading: Icon(
+                                news
+                                    ? Icons.article_outlined
+                                    : cats
+                                    ? Icons.tag_outlined
+                                    : moderation
+                                    ? Icons.chat_bubble_outline
+                                    : Icons.person_outline,
+                                size: 20,
+                                color: mutedColor(context),
+                              ),
+                              title: Text(
+                                str(news ? row['title'] : row['name']),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: bodyStyle(context, weight: FontWeight.w600),
+                              ),
+                              subtitle: subtitleText.isEmpty
+                                  ? null
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          subtitleText,
+                                          maxLines: 3,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: bodyStyle(
+                                            context,
+                                            size: 12.5,
+                                            color: mutedColor(context),
+                                          ),
+                                        ),
+                                        if (moderation &&
+                                            (row['is_hidden'] == true ||
+                                                str(row['status']) == 'hidden'))
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: 4),
+                                            child: Text(
+                                              'Disembunyikan dari pembaca',
+                                              style: bodyStyle(
+                                                context,
+                                                size: 11.5,
+                                                weight: FontWeight.w700,
+                                                color: const Color(0xFFD97706),
+                                              ),
+                                            ),
+                                          ),
+                                        if (moderation &&
+                                            number(row['report_count']) > 0)
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: 4),
+                                            child: Text(
+                                              '${number(row['report_count'])} laporan terbuka',
+                                              style: bodyStyle(
+                                                context,
+                                                size: 11.5,
+                                                weight: FontWeight.w700,
+                                                color: dangerColor(context),
+                                              ),
+                                            ),
+                                          ),
+                                        if (members &&
+                                            (row['is_active'] == false ||
+                                                _isMuted(row, 'muted_until') ||
+                                                number(row['report_count']) > 0))
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: 4),
+                                            child: Text(
+                                              [
+                                                if (row['is_active'] == false)
+                                                  'Nonaktif',
+                                                if (_isMuted(row, 'muted_until'))
+                                                  'Mute hingga ${formatDateTime(str(row['muted_until']))}',
+                                                if (number(row['report_count']) > 0)
+                                                  '${number(row['report_count'])} laporan',
+                                              ].join(' • '),
+                                              style: bodyStyle(
+                                                context,
+                                                size: 11.5,
+                                                weight: FontWeight.w700,
+                                                color: dangerColor(context),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                              trailing: PopupMenuButton<String>(
+                                enabled: !busy,
+                                onSelected: (v) {
+                                  if (v == 'edit') {
+                                    edit(row);
+                                  } else if (v == 'toggle_hide') {
+                                    final hidden =
+                                        row['is_hidden'] == true ||
+                                        str(row['status']) == 'hidden';
+                                    _setCommentVisibility(
+                                      number(row['id']),
+                                      !hidden,
+                                    );
+                                  } else if (v == 'mute') {
+                                    _setMemberMute(
+                                      number(row['id']),
+                                      str(row['name']),
+                                      _isMuted(row, 'muted_until') ? 0 : 24,
+                                    );
+                                  } else if (v == 'active') {
+                                    _setMemberActive(
+                                      number(row['id']),
+                                      str(row['name']),
+                                      row['is_active'] == false,
+                                    );
+                                  } else {
+                                    remove(row);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  if (news || cats)
+                                    const PopupMenuItem(
+                                      value: 'edit',
+                                      child: Text('Edit'),
+                                    ),
+                                  if (moderation)
+                                    PopupMenuItem(
+                                      value: 'toggle_hide',
+                                      child: Text(
+                                        (row['is_hidden'] == true ||
+                                                str(row['status']) == 'hidden')
+                                            ? 'Pulihkan'
+                                            : 'Sembunyikan',
+                                      ),
+                                    ),
+                                  if (members) ...[
+                                    PopupMenuItem(
+                                      value: 'mute',
+                                      child: Text(
+                                        _isMuted(row, 'muted_until')
+                                            ? 'Buka mute'
+                                            : 'Mute 24 jam',
+                                      ),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'active',
+                                      child: Text(
+                                        row['is_active'] == false
+                                            ? 'Aktifkan akun'
+                                            : 'Nonaktifkan akun',
+                                      ),
+                                    ),
+                                  ],
+                                  const PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('Hapus'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
+                    );
+
+                    if (!paginated) return list;
+                    return Column(
+                      children: [
+                        Expanded(child: list),
+                        PaginationBar(
+                          currentPage: currentPage,
+                          totalPages: totalPages,
+                          startIndex: startIndex,
+                          endIndex: endIndex,
+                          totalItems: rows.length,
+                          itemLabel: news ? 'berita' : 'member',
+                          onPageChanged: _goToPage,
+                        ),
+                      ],
                     );
                   },
                 ),
-              );
-
-              if (!paginated) return list;
-              return Column(
-                children: [
-                  Expanded(child: list),
-                  PaginationBar(
-                    currentPage: currentPage,
-                    totalPages: totalPages,
-                    startIndex: startIndex,
-                    endIndex: endIndex,
-                    totalItems: rows.length,
-                    itemLabel: news ? 'berita' : 'member',
-                    onPageChanged: _goToPage,
-                  ),
-                ],
-              );
-            },
-          ),
         ),
       ],
+    );
+  }
+
+  Widget _buildReportsQueue(BuildContext context, String query) {
+    final filteredReps = query.isEmpty
+        ? _reports
+        : _reports.where((rep) {
+            final reasonsText = ((rep['reasons'] as List?) ?? const [])
+                .map((e) => '${e['reason']} ${e['reporter_name']} ${e['note']}')
+                .join(' ');
+            return '${rep['comment_author']} ${rep['article_title']} ${rep['comment_text']} $reasonsText'
+                .toLowerCase()
+                .contains(query);
+          }).toList();
+
+    if (filteredReps.isEmpty) {
+      return Center(
+        child: Text(
+          _reports.isEmpty
+              ? 'Tidak ada laporan komentar terbuka.'
+              : 'Laporan tidak ditemukan untuk "${search.trim()}"',
+          style: bodyStyle(context, color: mutedColor(context)),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        itemCount: filteredReps.length,
+        itemBuilder: (_, i) {
+          final rep = filteredReps[i];
+          final commentId = number(rep['comment_id']);
+          final authorId = number(rep['comment_user_id']);
+          final authorName = str(rep['comment_author']);
+          final count = number(rep['report_count']);
+          final isHidden = str(rep['comment_status']) == 'hidden';
+          final authorActive = rep['author_is_active'] != false;
+          final authorMuted = _isMuted(rep, 'author_muted_until');
+          final reasons = ((rep['reasons'] as List?) ?? const [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+
+          return EditorialCard(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    FBadge(
+                      variant: FBadgeVariant.destructive,
+                      child: Text('$count laporan'),
+                    ),
+                    if (isHidden) ...[
+                      const SizedBox(width: 6),
+                      FBadge(
+                        variant: FBadgeVariant.secondary,
+                        child: Text(
+                          str(rep['hidden_reason']) == 'auto'
+                              ? 'Auto-hide'
+                              : 'Disembunyikan',
+                        ),
+                      ),
+                    ],
+                    if (!authorActive || authorMuted) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        !authorActive ? 'Nonaktif' : 'Mute',
+                        style: bodyStyle(
+                          context,
+                          size: 11,
+                          weight: FontWeight.w700,
+                          color: mutedColor(context),
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      enabled: !busy,
+                      padding: EdgeInsets.zero,
+                      onSelected: (v) {
+                        if (v == 'mute') {
+                          _setMemberMute(authorId, authorName, authorMuted ? 0 : 24);
+                        } else if (v == 'active') {
+                          _setMemberActive(authorId, authorName, !authorActive);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'mute',
+                          child: Text(
+                            authorMuted ? 'Buka mute akun' : 'Mute komentar 24 jam',
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'active',
+                          child: Text(
+                            authorActive ? 'Nonaktifkan akun' : 'Aktifkan akun',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$authorName • ${str(rep['article_title'])}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: bodyStyle(
+                    context,
+                    size: 12,
+                    weight: FontWeight.w600,
+                    color: mutedColor(context),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  str(rep['comment_text']),
+                  style: bodyStyle(context, size: 13.5, height: 1.45),
+                ),
+                const SizedBox(height: 8),
+                ...reasons.map((item) {
+                  final note = str(item['note']).trim();
+                  return Text(
+                    '• ${str(item['reason'])} (${str(item['reporter_name'])})${note.isEmpty ? '' : ': "$note"'}',
+                    style: bodyStyle(context, size: 11.5, color: mutedColor(context)),
+                  );
+                }),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: busy ? null : () => _dismissReport(rep),
+                      child: const Text('Tandai aman'),
+                    ),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () => _setCommentVisibility(commentId, !isHidden),
+                      child: Text(isHidden ? 'Pulihkan' : 'Sembunyikan'),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: dangerColor(context),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 36),
+                      ),
+                      onPressed: busy ? null : () => _deleteReportedComment(rep),
+                      child: const Text('Hapus'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -1235,6 +1631,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
       : List<String>.from(articleImages(widget.row!));
   late Future<List<Json>> cats;
   int? category;
+  bool isBreaking = false;
   bool busy = false;
   bool uploading = false;
   String uploadStatus = '';
@@ -1243,6 +1640,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
   void initState() {
     super.initState();
     category = widget.row == null ? null : number(widget.row!['category_id']);
+    isBreaking = widget.row != null && isBreakingArticle(widget.row!);
     cats = api.list('categories');
   }
 
@@ -1270,13 +1668,11 @@ class _ArticleEditorState extends State<ArticleEditor> {
       notice(context, 'Maksimal $_maxSlides slide gambar per berita.');
       return;
     }
-
     final picked = await ImagePicker().pickMultiImage(
       maxWidth: 1600,
       imageQuality: 85,
     );
     if (picked.isEmpty || !mounted) return;
-
     final targets = picked.take(remaining).toList();
     if (picked.length > remaining) {
       notice(
@@ -1284,12 +1680,10 @@ class _ArticleEditorState extends State<ArticleEditor> {
         'Hanya $remaining gambar pertama yang diunggah (maks. $_maxSlides slide).',
       );
     }
-
     setState(() {
       uploading = true;
       uploadStatus = 'Mengunggah 1/${targets.length}...';
     });
-
     int okCount = 0;
     Object? lastError;
     for (var i = 0; i < targets.length; i++) {
@@ -1305,7 +1699,6 @@ class _ArticleEditorState extends State<ArticleEditor> {
         lastError = e;
       }
     }
-
     if (!mounted) return;
     setState(() {
       uploading = false;
@@ -1348,9 +1741,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
     });
   }
 
-  void removeSlide(int index) {
-    setState(() => _slides.removeAt(index));
-  }
+  void removeSlide(int index) => setState(() => _slides.removeAt(index));
 
   Future<void> preview(List<Json> rows) async {
     String categoryName = 'Tanpa kategori';
@@ -1360,7 +1751,6 @@ class _ArticleEditorState extends State<ArticleEditor> {
         break;
       }
     }
-
     final draft = <String, dynamic>{
       'category': categoryName,
       'title': title.text.trim().isEmpty
@@ -1370,20 +1760,18 @@ class _ArticleEditorState extends State<ArticleEditor> {
           ? 'Redaksi'
           : str(api.user?['name']),
       'created_at': DateTime.now().toIso8601String(),
+      'is_breaking': isBreaking,
       'image_url': _slides.isEmpty ? '' : _slides.first,
       'images': List<String>.from(_slides),
       'content': content.text.trim().isEmpty
           ? '(Isi berita belum ditulis.)'
           : content.text.trim(),
     };
-
     final publishNow = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => _ArticlePreviewPage(article: draft)),
     );
-    if (publishNow == true && mounted) {
-      await save();
-    }
+    if (publishNow == true && mounted) await save();
   }
 
   Future<void> save() async {
@@ -1400,6 +1788,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
           'image_url': _slides.isEmpty ? '' : _slides.first,
           'images': _slides,
           'category_id': category,
+          'is_breaking': isBreaking,
         },
       );
       if (mounted) Navigator.pop(context, true);
@@ -1423,6 +1812,10 @@ class _ArticleEditorState extends State<ArticleEditor> {
       return Scaffold(
         appBar: AppBar(
           title: Text(widget.row == null ? 'Tulis berita' : 'Edit berita'),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Container(height: 1, color: borderColor(context)),
+          ),
         ),
         body: s.connectionState != ConnectionState.done
             ? const Center(child: CircularProgressIndicator())
@@ -1434,12 +1827,9 @@ class _ArticleEditorState extends State<ArticleEditor> {
             : Form(
                 key: form,
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
                   children: [
-                    const Text(
-                      'Ruang redaksi',
-                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-                    ),
+                    Text('Ruang redaksi', style: headingStyle(context, size: 24)),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: title,
@@ -1466,25 +1856,47 @@ class _ArticleEditorState extends State<ArticleEditor> {
                           : (v) => setState(() => category = v),
                       validator: (v) => v == null ? 'Pilih kategori' : null,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
+                    EditorialCard(
+                      padding: EdgeInsets.zero,
+                      child: SwitchListTile(
+                        secondary: Icon(
+                          Icons.bolt_rounded,
+                          color: dangerColor(context),
+                        ),
+                        title: Text(
+                          'Tandai sebagai Breaking News',
+                          style: bodyStyle(context, weight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'Kirim notifikasi in-app ke member yang mengaktifkan Breaking News.',
+                          style: bodyStyle(
+                            context,
+                            size: 12,
+                            color: mutedColor(context),
+                          ),
+                        ),
+                        value: isBreaking,
+                        onChanged: (busy || uploading)
+                            ? null
+                            : (v) => setState(() => isBreaking = v),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
                     Row(
                       children: [
                         Expanded(
                           child: Text(
                             'Slide gambar',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: titleColor(context),
-                            ),
+                            style: headingStyle(context, size: 15.5),
                           ),
                         ),
                         Text(
                           '${_slides.length}/$_maxSlides',
-                          style: TextStyle(
-                            fontSize: 12.5,
+                          style: bodyStyle(
+                            context,
+                            size: 12,
                             color: mutedColor(context),
-                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
@@ -1505,9 +1917,9 @@ class _ArticleEditorState extends State<ArticleEditor> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        FilledButton.tonalIcon(
+                        OutlinedButton.icon(
                           onPressed: (busy || uploading) ? null : addImageUrl,
-                          icon: const Icon(Icons.add_link_rounded),
+                          icon: const Icon(Icons.add_link_rounded, size: 18),
                           label: const Text('Tambah'),
                         ),
                       ],
@@ -1517,10 +1929,10 @@ class _ArticleEditorState extends State<ArticleEditor> {
                       onPressed: (busy || uploading) ? null : pickImages,
                       icon: uploading
                           ? const SizedBox.square(
-                              dimension: 18,
+                              dimension: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.add_photo_alternate_outlined),
+                          : const Icon(Icons.add_photo_alternate_outlined, size: 18),
                       label: Text(
                         uploading
                             ? uploadStatus
@@ -1531,91 +1943,74 @@ class _ArticleEditorState extends State<ArticleEditor> {
                       const SizedBox(height: 10),
                       ...List.generate(_slides.length, (i) {
                         final url = _slides[i];
-                        final label = url.startsWith('uploads/')
+                        final slideLabel = url.startsWith('uploads/')
                             ? 'Upload lokal • ${url.split('/').last}'
                             : url;
-                        return Card(
+                        return EditorialCard(
                           key: ValueKey('slide-$i-$url'),
-                          color: cardColor(context),
-                          elevation: 0.5,
                           margin: const EdgeInsets.only(bottom: 8),
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 68,
-                                  child: NewsImage(url, height: 50),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        i == 0
-                                            ? 'Slide 1 • Sampul'
-                                            : 'Slide ${i + 1}',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: i == 0
-                                              ? accentColor(context)
-                                              : titleColor(context),
-                                        ),
+                          padding: const EdgeInsets.all(8),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 64,
+                                child: NewsImage(url, height: 48, radius: 8),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      i == 0 ? 'Slide 1 • Sampul' : 'Slide ${i + 1}',
+                                      style: bodyStyle(
+                                        context,
+                                        size: 12.5,
+                                        weight: FontWeight.w700,
+                                        color: i == 0
+                                            ? accentColor(context)
+                                            : titleColor(context),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: mutedColor(context),
-                                        ),
+                                    ),
+                                    Text(
+                                      slideLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: bodyStyle(
+                                        context,
+                                        size: 11.5,
+                                        color: mutedColor(context),
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
-                                IconButton(
-                                  tooltip: 'Geser ke atas',
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.arrow_upward_rounded,
-                                    size: 19,
-                                  ),
-                                  onPressed: (busy || uploading || i == 0)
-                                      ? null
-                                      : () => moveSlide(i, -1),
-                                ),
-                                IconButton(
-                                  tooltip: 'Geser ke bawah',
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.arrow_downward_rounded,
-                                    size: 19,
-                                  ),
-                                  onPressed:
-                                      (busy ||
-                                          uploading ||
-                                          i == _slides.length - 1)
-                                      ? null
-                                      : () => moveSlide(i, 1),
-                                ),
-                                IconButton(
-                                  tooltip: 'Hapus slide',
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 19,
-                                  ),
-                                  onPressed: (busy || uploading)
-                                      ? null
-                                      : () => removeSlide(i),
-                                ),
-                              ],
-                            ),
+                              ),
+                              IconButton(
+                                tooltip: 'Geser ke atas',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                                onPressed: (busy || uploading || i == 0)
+                                    ? null
+                                    : () => moveSlide(i, -1),
+                              ),
+                              IconButton(
+                                tooltip: 'Geser ke bawah',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                                onPressed:
+                                    (busy || uploading || i == _slides.length - 1)
+                                    ? null
+                                    : () => moveSlide(i, 1),
+                              ),
+                              IconButton(
+                                tooltip: 'Hapus slide',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.delete_outline, size: 18),
+                                onPressed: (busy || uploading)
+                                    ? null
+                                    : () => removeSlide(i),
+                              ),
+                            ],
                           ),
                         );
                       }),
@@ -1640,24 +2035,21 @@ class _ArticleEditorState extends State<ArticleEditor> {
         bottomNavigationBar: ready
             ? Container(
                 decoration: BoxDecoration(
-                  color: paperColor(context),
+                  color: cardColor(context),
                   border: Border(top: BorderSide(color: borderColor(context))),
                 ),
                 child: SafeArea(
                   top: false,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
                     child: Row(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 48),
-                            ),
                             onPressed: (busy || uploading)
                                 ? null
                                 : () => preview(rows),
-                            icon: const Icon(Icons.visibility_outlined),
+                            icon: const Icon(Icons.visibility_outlined, size: 18),
                             label: const Text('Preview'),
                           ),
                         ),
@@ -1665,7 +2057,7 @@ class _ArticleEditorState extends State<ArticleEditor> {
                         Expanded(
                           child: FilledButton.icon(
                             onPressed: (busy || uploading) ? null : save,
-                            icon: const Icon(Icons.publish),
+                            icon: const Icon(Icons.publish_rounded, size: 18),
                             label: Text(busy ? 'Menyimpan...' : 'Terbitkan'),
                           ),
                         ),
@@ -1686,34 +2078,28 @@ class _ArticlePreviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Pratinjau berita')),
+    appBar: AppBar(
+      title: const Text('Pratinjau berita'),
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(height: 1, color: borderColor(context)),
+      ),
+    ),
     body: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        EditorialCard(
           margin: const EdgeInsets.only(bottom: 18),
-          decoration: BoxDecoration(
-            color: softColor(context),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor(context)),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          color: softColor(context),
           child: Row(
             children: [
-              Icon(
-                Icons.visibility_outlined,
-                color: accentColor(context),
-                size: 18,
-              ),
+              Icon(Icons.visibility_outlined, color: accentColor(context), size: 18),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Mode Pratinjau — Berita ini belum diterbitkan.',
-                  style: TextStyle(
-                    color: titleColor(context),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: bodyStyle(context, size: 12.5, weight: FontWeight.w600),
                 ),
               ),
             ],
@@ -1724,20 +2110,17 @@ class _ArticlePreviewPage extends StatelessWidget {
     ),
     bottomNavigationBar: Container(
       decoration: BoxDecoration(
-        color: paperColor(context),
+        color: cardColor(context),
         border: Border(top: BorderSide(color: borderColor(context))),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
           child: Row(
             children: [
               Expanded(
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 48),
-                  ),
                   onPressed: () => Navigator.pop(context, false),
                   child: const Text('Kembali edit'),
                 ),
@@ -1746,7 +2129,7 @@ class _ArticlePreviewPage extends StatelessWidget {
               Expanded(
                 child: FilledButton.icon(
                   onPressed: () => Navigator.pop(context, true),
-                  icon: const Icon(Icons.publish),
+                  icon: const Icon(Icons.publish_rounded, size: 18),
                   label: const Text('Terbitkan'),
                 ),
               ),
