@@ -34,51 +34,159 @@ class _ReaderPageState extends State<ReaderPage> {
   };
 
   late Future<List<List<Json>>> future;
-  final searchCtrl = TextEditingController();
-  final searchFocus = FocusNode();
   final _scrollCtrl = ScrollController();
-  String search = '', category = 'Semua', sortBy = 'latest';
+  String category = 'Semua', sortBy = 'latest';
   int _page = 1;
   bool _categoryPicked = false;
-  List<String> _searchHistory = const [];
 
   @override
   void initState() {
     super.initState();
-    _searchHistory = SearchHistoryPrefs.items;
-    searchFocus.addListener(() {
-      if (mounted) setState(() {});
-    });
     reload();
   }
 
   @override
   void dispose() {
-    searchCtrl.dispose();
-    searchFocus.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _saveSearch(String raw) async {
-    final next = await SearchHistoryPrefs.add(raw);
-    if (mounted) setState(() => _searchHistory = next);
+  void _selectCategory(String name) {
+    setState(() {
+      category = name;
+      _categoryPicked = true;
+      _page = 1;
+    });
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
-  List<String> _trendingTopics(List<Json> all) {
-    final scores = <String, int>{};
-    for (final a in all) {
-      final cat = str(a['category']).trim();
-      if (cat.isEmpty) continue;
-      final score =
-          number(a['views']) +
-          number(a['likes']) * 2 +
-          number(a['comment_count']) * 2;
-      scores[cat] = (scores[cat] ?? 0) + (score > 0 ? score : 1);
-    }
-    final entries = scores.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return entries.take(4).map((e) => e.key).toList();
+  Future<void> _showFilterSheet({
+    required List<String> names,
+    required String chosen,
+    required List<({String name, int score})> trending,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Filter & Topik Populer',
+                      style: headingStyle(sheet, size: 19),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () => Navigator.pop(sheet),
+                  ),
+                ],
+              ),
+              if (trending.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.trending_up_rounded,
+                      size: 16,
+                      color: accentColor(sheet),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Topik yang sedang populer',
+                      style: bodyStyle(
+                        sheet,
+                        size: 12.5,
+                        weight: FontWeight.w700,
+                        color: mutedColor(sheet),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List.generate(trending.length, (i) {
+                    final t = trending[i];
+                    final selected = chosen == t.name;
+                    return ChoiceChip(
+                      label: Text('#${i + 1} ${t.name}'),
+                      selected: selected,
+                      onSelected: (_) {
+                        Navigator.pop(sheet);
+                        _selectCategory(t.name);
+                      },
+                    );
+                  }),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: FDivider(),
+                ),
+              ] else
+                const SizedBox(height: 10),
+              Text(
+                'Filter kategori',
+                style: bodyStyle(
+                  sheet,
+                  size: 12.5,
+                  weight: FontWeight.w700,
+                  color: mutedColor(sheet),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: names
+                    .map(
+                      (n) => ChoiceChip(
+                        label: Text(n),
+                        selected: chosen == n,
+                        onSelected: (_) {
+                          Navigator.pop(sheet);
+                          _selectCategory(n);
+                        },
+                      ),
+                    )
+                    .toList(),
+              ),
+              if (chosen != 'Semua') ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(sheet);
+                      resetFilters();
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('Tampilkan semua berita'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _goToPage(int page) {
@@ -108,9 +216,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void resetFilters() {
-    searchCtrl.clear();
     setState(() {
-      search = '';
       category = 'Semua';
       _categoryPicked = true;
       sortBy = 'latest';
@@ -144,7 +250,6 @@ class _ReaderPageState extends State<ReaderPage> {
             ? (hasForYou ? _forYouLabel : 'Semua')
             : category;
         final chosen = names.contains(effectiveCat) ? effectiveCat : 'Semua';
-        final query = search.trim().toLowerCase();
 
         final rows = all
             .where(
@@ -153,10 +258,6 @@ class _ReaderPageState extends State<ReaderPage> {
                       (chosen == _forYouLabel
                           ? activeFavIds.contains(number(a['category_id']))
                           : a['category'] == chosen)) &&
-                  (query.isEmpty ||
-                      '${a['title']} ${a['content']}'.toLowerCase().contains(
-                        query,
-                      )) &&
                   (sortBy != 'likes' || number(a['likes']) > 0) &&
                   (sortBy != 'comments' || number(a['comment_count']) > 0),
             )
@@ -197,8 +298,7 @@ class _ReaderPageState extends State<ReaderPage> {
         final visibleRows =
             rows.isEmpty ? const <Json>[] : rows.sublist(startIndex, endIndex);
 
-        final isFiltered =
-            query.isNotEmpty || (chosen != 'Semua' && chosen != _forYouLabel);
+        final isFiltered = chosen != 'Semua' && chosen != _forYouLabel;
         final showTopStory =
             visibleRows.isNotEmpty &&
             currentPage == 1 &&
@@ -206,346 +306,239 @@ class _ReaderPageState extends State<ReaderPage> {
             !widget.saved &&
             !isFiltered &&
             sortBy == 'latest';
-        final trending = !widget.saved ? _trendingTopics(all) : const <String>[];
-        final showSearchPanel =
-            !widget.saved &&
-            searchFocus.hasFocus &&
-            (_searchHistory.isNotEmpty || trending.isNotEmpty);
+        final trending = computeTrendingTopics(all);
+        final hasActiveFilter = chosen != 'Semua' && chosen != _forYouLabel;
 
-        return RefreshIndicator(
-          onRefresh: refresh,
-          child: ListView(
-            controller: _scrollCtrl,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 30),
-            children: [
-              Text(
-                widget.saved
-                    ? 'Koleksi Anda'
-                    : widget.explore
-                    ? 'Eksplorasi berita'
-                    : 'Wawasan hari ini',
-                style: headingStyle(context, size: 26),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                widget.saved
-                    ? 'Baca kembali berita pilihan yang telah Anda simpan.'
-                    : 'Liputan terkurasi dengan perspektif jernih setiap hari.',
-                style: bodyStyle(context, size: 13.5, color: mutedColor(context)),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: searchCtrl,
-                focusNode: searchFocus,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (v) {
-                  _saveSearch(v);
-                  searchFocus.unfocus();
-                },
-                onChanged: (v) => setState(() {
-                  search = v;
-                  _page = 1;
-                }),
-                decoration: InputDecoration(
-                  hintText: widget.saved
-                      ? 'Cari di berita tersimpan...'
-                      : 'Cari berita...',
-                  prefixIcon: Icon(
-                    Icons.search_rounded,
-                    size: 20,
-                    color: mutedColor(context),
+        return Scaffold(
+          backgroundColor: Colors.transparent,
+          floatingActionButton: FloatingActionButton(
+            tooltip: 'Filter kategori & topik populer',
+            elevation: 1,
+            highlightElevation: 2,
+            backgroundColor: primaryActionColor(context),
+            foregroundColor: isDark(context) ? ink : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            onPressed: () => _showFilterSheet(
+              names: names,
+              chosen: chosen,
+              trending: trending,
+            ),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.menu_rounded, size: 24),
+                if (hasActiveFilter)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: dangerColor(context),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: primaryActionColor(context),
+                          width: 1.2,
+                        ),
+                      ),
+                    ),
                   ),
-                  suffixIcon: search.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Hapus pencarian',
-                          icon: const Icon(Icons.close_rounded, size: 19),
-                          onPressed: () {
-                            searchCtrl.clear();
-                            setState(() {
-                              search = '';
-                              _page = 1;
-                            });
-                          },
-                        )
-                      : null,
-                ),
-              ),
-              if (showSearchPanel)
-                EditorialCard(
-                  margin: const EdgeInsets.only(top: 8),
-                  padding: const EdgeInsets.all(12),
+              ],
+            ),
+          ),
+          body: RefreshIndicator(
+            onRefresh: refresh,
+            child: ListView(
+              controller: _scrollCtrl,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(0, 16, 0, 92),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_searchHistory.isNotEmpty) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Pencarian terakhir',
-                                style: bodyStyle(
-                                  context,
-                                  size: 12,
-                                  weight: FontWeight.w600,
-                                  color: mutedColor(context),
-                                ),
-                              ),
+                      Text(
+                        widget.saved
+                            ? 'Koleksi Anda'
+                            : widget.explore
+                            ? 'Eksplorasi berita'
+                            : 'Wawasan hari ini',
+                        style: headingStyle(context, size: 26),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.saved
+                            ? 'Baca kembali berita pilihan yang telah Anda simpan.'
+                            : 'Liputan terkurasi dengan perspektif jernih setiap hari.',
+                        style: bodyStyle(
+                          context,
+                          size: 13.5,
+                          color: mutedColor(context),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          PopupMenuButton<String>(
+                            initialValue: sortBy,
+                            color: cardColor(context),
+                            elevation: 1,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              side: BorderSide(color: borderColor(context)),
                             ),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 6),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () async {
-                                await SearchHistoryPrefs.clear();
-                                if (mounted) {
-                                  setState(() => _searchHistory = const []);
-                                }
-                              },
-                              child: const Text('Hapus', style: TextStyle(fontSize: 12)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: _searchHistory
-                              .map(
-                                (kw) => InputChip(
-                                  visualDensity: VisualDensity.compact,
-                                  avatar: const Icon(Icons.history, size: 14),
-                                  label: Text(kw),
-                                  onPressed: () {
-                                    searchCtrl.text = kw;
-                                    setState(() {
-                                      search = kw;
-                                      _page = 1;
-                                    });
-                                    _saveSearch(kw);
-                                    searchFocus.unfocus();
-                                  },
-                                  onDeleted: () async {
-                                    final next =
-                                        await SearchHistoryPrefs.remove(kw);
-                                    if (mounted) {
-                                      setState(() => _searchHistory = next);
-                                    }
-                                  },
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ],
-                      if (_searchHistory.isNotEmpty && trending.isNotEmpty)
-                        const SizedBox(height: 10),
-                      if (trending.isNotEmpty) ...[
-                        Text(
-                          'Topik tren',
-                          style: bodyStyle(
-                            context,
-                            size: 12,
-                            weight: FontWeight.w600,
-                            color: mutedColor(context),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: trending
-                              .map(
-                                (t) => ActionChip(
-                                  visualDensity: VisualDensity.compact,
-                                  avatar: Icon(
-                                    Icons.trending_up_rounded,
-                                    size: 14,
-                                    color: accentColor(context),
-                                  ),
-                                  label: Text(t),
-                                  onPressed: () {
-                                    setState(() {
-                                      category = t;
-                                      _categoryPicked = true;
-                                      _page = 1;
-                                    });
-                                    searchFocus.unfocus();
-                                  },
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 38,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: names
-                      .map(
-                        (n) => Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(n),
-                            selected: chosen == n,
-                            onSelected: (_) => setState(() {
-                              category = n;
-                              _categoryPicked = true;
+                            onSelected: (v) => setState(() {
+                              sortBy = v;
                               _page = 1;
                             }),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  PopupMenuButton<String>(
-                    initialValue: sortBy,
-                    color: cardColor(context),
-                    elevation: 1,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: borderColor(context)),
-                    ),
-                    onSelected: (v) => setState(() {
-                      sortBy = v;
-                      _page = 1;
-                    }),
-                    itemBuilder: (_) => _sortLabels.entries
-                        .map(
-                          (e) => PopupMenuItem<String>(
-                            value: e.key,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.check_rounded,
-                                  size: 16,
-                                  color: sortBy == e.key
-                                      ? accentColor(context)
-                                      : Colors.transparent,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  e.value,
-                                  style: bodyStyle(
-                                    context,
-                                    size: 13,
-                                    weight: sortBy == e.key
-                                        ? FontWeight.w700
-                                        : FontWeight.w400,
-                                    color: sortBy == e.key
-                                        ? accentColor(context)
-                                        : titleColor(context),
+                            itemBuilder: (_) => _sortLabels.entries
+                                .map(
+                                  (e) => PopupMenuItem<String>(
+                                    value: e.key,
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.check_rounded,
+                                          size: 16,
+                                          color: sortBy == e.key
+                                              ? accentColor(context)
+                                              : Colors.transparent,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          e.value,
+                                          style: bodyStyle(
+                                            context,
+                                            size: 13,
+                                            weight: sortBy == e.key
+                                                ? FontWeight.w700
+                                                : FontWeight.w400,
+                                            color: sortBy == e.key
+                                                ? accentColor(context)
+                                                : titleColor(context),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                )
+                                .toList(),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cardColor(context),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: borderColor(context)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.sort_rounded,
+                                    size: 15,
+                                    color: mutedColor(context),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    _sortLabels[sortBy] ?? 'Terbaru',
+                                    style: bodyStyle(
+                                      context,
+                                      size: 12.5,
+                                      weight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: mutedColor(context),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        )
-                        .toList(),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cardColor(context),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: borderColor(context)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.sort_rounded,
-                            size: 15,
-                            color: mutedColor(context),
-                          ),
-                          const SizedBox(width: 6),
+                          const Spacer(),
                           Text(
-                            _sortLabels[sortBy] ?? 'Terbaru',
+                            '${rows.length} berita',
                             style: bodyStyle(
                               context,
-                              size: 12.5,
-                              weight: FontWeight.w600,
+                              size: 12,
+                              weight: FontWeight.w500,
+                              color: mutedColor(context),
                             ),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 16,
-                            color: mutedColor(context),
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${rows.length} berita',
-                    style: bodyStyle(
-                      context,
-                      size: 12,
-                      weight: FontWeight.w500,
-                      color: mutedColor(context),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              if (rows.isEmpty) _buildEmptyState(all.isEmpty, isFiltered, chosen),
-              if (showTopStory) ...[
-                Text(
-                  chosen == _forYouLabel ? 'PILIHAN UNTUK KAMU' : 'TOP STORY',
-                  style: bodyStyle(
-                    context,
-                    size: 11,
-                    weight: FontWeight.w700,
-                    color: accentColor(context),
-                    letterSpacing: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                NewsCard(
-                  visibleRows.first,
-                  () => open(visibleRows.first),
-                  featured: true,
-                ),
-                if (visibleRows.length > 1) ...[
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Text('Berita lainnya', style: headingStyle(context, size: 18)),
-                      const SizedBox(width: 12),
-                      const Expanded(child: FDivider()),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                ],
-              ],
-              ...visibleRows
-                  .skip(showTopStory ? 1 : 0)
-                  .map((a) => NewsCard(a, () => open(a))),
-              if (rows.isNotEmpty)
-                PaginationBar(
-                  currentPage: currentPage,
-                  totalPages: totalPages,
-                  startIndex: startIndex,
-                  endIndex: endIndex,
-                  totalItems: rows.length,
-                  itemLabel: 'berita',
-                  pinned: false,
-                  onPageChanged: _goToPage,
                 ),
-            ],
+                const SizedBox(height: 16),
+                if (rows.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: _buildEmptyState(all.isEmpty, isFiltered, chosen),
+                  ),
+                if (showTopStory) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                    child: Text(
+                      chosen == _forYouLabel ? 'PILIHAN UNTUK KAMU' : 'TOP STORY',
+                      style: bodyStyle(
+                        context,
+                        size: 11,
+                        weight: FontWeight.w700,
+                        color: accentColor(context),
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                  ),
+                  NewsCard(
+                    visibleRows.first,
+                    () => open(visibleRows.first),
+                    featured: true,
+                    fullBleed: true,
+                  ),
+                  if (visibleRows.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
+                      child: Row(
+                        children: [
+                          Text(
+                            'Berita lainnya',
+                            style: headingStyle(context, size: 18),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(child: FDivider()),
+                        ],
+                      ),
+                    ),
+                ],
+                ...visibleRows
+                    .skip(showTopStory ? 1 : 0)
+                    .map((a) => NewsCard(a, () => open(a), fullBleed: true)),
+                if (rows.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: PaginationBar(
+                      currentPage: currentPage,
+                      totalPages: totalPages,
+                      startIndex: startIndex,
+                      endIndex: endIndex,
+                      totalItems: rows.length,
+                      itemLabel: 'berita',
+                      pinned: false,
+                      onPageChanged: _goToPage,
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
       },
@@ -586,15 +579,11 @@ class _ReaderPageState extends State<ReaderPage> {
       );
     }
     if (isFiltered) {
-      final keyword = search.trim();
-      final detail = keyword.isNotEmpty
-          ? 'Tidak ada berita yang cocok dengan "$keyword"${chosen != 'Semua' ? ' di kategori $chosen' : ''}.'
-          : 'Belum ada berita di kategori $chosen.';
       return _EmptyBox(
-        icon: Icons.search_off_rounded,
+        icon: Icons.filter_list_off_rounded,
         title: 'Berita tidak ditemukan',
-        subtitle: detail,
-        actionLabel: 'Reset pencarian',
+        subtitle: 'Belum ada berita di kategori $chosen.',
+        actionLabel: 'Tampilkan semua',
         actionIcon: Icons.refresh_rounded,
         onAction: resetFilters,
       );
@@ -607,10 +596,278 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Future<void> open(Json a) async {
-    if (search.trim().isNotEmpty && !widget.saved) await _saveSearch(search);
-    if (!mounted) return;
     await widget.openArticle(context, number(a['id']));
     if (mounted) await refresh();
+  }
+}
+
+List<({String name, int score})> computeTrendingTopics(List<Json> all) {
+  final scores = <String, int>{};
+  for (final a in all) {
+    final cat = str(a['category']).trim();
+    if (cat.isEmpty) continue;
+    final score =
+        number(a['views']) +
+        number(a['likes']) * 2 +
+        number(a['comment_count']) * 2;
+    scores[cat] = (scores[cat] ?? 0) + (score > 0 ? score : 1);
+  }
+  final entries = scores.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  return entries.take(4).map((e) => (name: e.key, score: e.value)).toList();
+}
+
+class ArticleSearchPage extends StatefulWidget {
+  final OpenArticle openArticle;
+  final bool savedOnly;
+  const ArticleSearchPage({
+    super.key,
+    required this.openArticle,
+    this.savedOnly = false,
+  });
+
+  @override
+  State<ArticleSearchPage> createState() => _ArticleSearchPageState();
+}
+
+class _ArticleSearchPageState extends State<ArticleSearchPage> {
+  final _ctrl = TextEditingController();
+  late Future<List<Json>> future;
+  List<String> _history = const [];
+  String _query = '';
+  String? _topic;
+
+  @override
+  void initState() {
+    super.initState();
+    _history = SearchHistoryPrefs.items;
+    future = api.list(widget.savedOnly ? 'bookmarks' : 'articles');
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveQuery(String raw) async {
+    final next = await SearchHistoryPrefs.add(raw);
+    if (mounted) setState(() => _history = next);
+  }
+
+  Future<void> _open(Json a) async {
+    if (_query.trim().isNotEmpty && !widget.savedOnly) {
+      await _saveQuery(_query);
+    }
+    if (!mounted) return;
+    await widget.openArticle(context, number(a['id']));
+    if (mounted) {
+      setState(
+        () => future = api.list(widget.savedOnly ? 'bookmarks' : 'articles'),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: TextField(
+          controller: _ctrl,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (v) {
+            if (!widget.savedOnly) _saveQuery(v);
+          },
+          onChanged: (v) => setState(() {
+            _query = v;
+            if (v.trim().isNotEmpty) _topic = null;
+          }),
+          decoration: InputDecoration(
+            hintText: widget.savedOnly
+                ? 'Cari di berita tersimpan...'
+                : 'Cari judul, isi, atau kategori...',
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            filled: false,
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+        ),
+        actions: [
+          if (_query.isNotEmpty || _topic != null)
+            IconButton(
+              tooltip: 'Hapus',
+              icon: const Icon(Icons.close_rounded, size: 20),
+              onPressed: () {
+                _ctrl.clear();
+                setState(() {
+                  _query = '';
+                  _topic = null;
+                });
+              },
+            ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: borderColor(context)),
+        ),
+      ),
+      body: FutureBuilder<List<Json>>(
+        future: future,
+        builder: (c, s) {
+          if (s.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (s.hasError) {
+            return LoadError(
+              s.error!,
+              () => setState(
+                () => future = api.list(
+                  widget.savedOnly ? 'bookmarks' : 'articles',
+                ),
+              ),
+            );
+          }
+
+          final all = s.data ?? const <Json>[];
+          final trending = computeTrendingTopics(all);
+          final filtering = q.isNotEmpty || _topic != null;
+
+          if (!filtering) {
+            return ListView(
+              padding: const EdgeInsets.all(18),
+              children: [
+                if (!widget.savedOnly && _history.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Pencarian terakhir',
+                          style: headingStyle(context, size: 15.5),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          await SearchHistoryPrefs.clear();
+                          if (mounted) setState(() => _history = const []);
+                        },
+                        child: const Text('Hapus semua'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _history
+                        .map(
+                          (kw) => InputChip(
+                            avatar: const Icon(Icons.history, size: 15),
+                            label: Text(kw),
+                            onPressed: () {
+                              _ctrl.text = kw;
+                              setState(() => _query = kw);
+                              _saveQuery(kw);
+                            },
+                            onDeleted: () async {
+                              final next = await SearchHistoryPrefs.remove(kw);
+                              if (mounted) setState(() => _history = next);
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                if (trending.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.trending_up_rounded,
+                        size: 17,
+                        color: accentColor(context),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Topik yang sedang populer',
+                        style: headingStyle(context, size: 15.5),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: List.generate(trending.length, (i) {
+                      final t = trending[i];
+                      return ActionChip(
+                        label: Text('#${i + 1} ${t.name}'),
+                        onPressed: () => setState(() => _topic = t.name),
+                      );
+                    }),
+                  ),
+                ],
+                if (all.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 40),
+                    child: Center(
+                      child: Text(
+                        widget.savedOnly
+                            ? 'Belum ada berita tersimpan.'
+                            : 'Belum ada berita.',
+                        style: bodyStyle(context, color: mutedColor(context)),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          }
+
+          final results = all.where((a) {
+            if (_topic != null && a['category'] != _topic) return false;
+            if (q.isEmpty) return true;
+            return '${a['title']} ${a['content']} ${a['category']}'
+                .toLowerCase()
+                .contains(q);
+          }).toList();
+
+          if (results.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Tidak ditemukan hasil untuk "${_topic ?? _query.trim()}".',
+                  textAlign: TextAlign.center,
+                  style: bodyStyle(context, color: mutedColor(context)),
+                ),
+              ),
+            );
+          }
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+            children: [
+              Text(
+                _topic != null
+                    ? '${results.length} berita di topik $_topic'
+                    : '${results.length} hasil ditemukan',
+                style: bodyStyle(
+                  context,
+                  size: 12.5,
+                  weight: FontWeight.w600,
+                  color: mutedColor(context),
+                ),
+              ),
+              const SizedBox(height: 6),
+              ...results.map((a) => NewsCard(a, () => _open(a))),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 

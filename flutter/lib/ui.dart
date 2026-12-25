@@ -282,13 +282,18 @@ ThemeData _buildMaterialTheme(bool dark) {
     chipTheme: ChipThemeData(
       backgroundColor: card,
       selectedColor: primary,
+      secondarySelectedColor: primary,
       checkmarkColor: onPrimary,
       showCheckmark: false,
       elevation: 0,
       pressElevation: 0,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       labelStyle: GoogleFonts.inter(
-        color: fg,
+        color: WidgetStateColor.resolveWith((s) {
+          if (s.contains(WidgetState.disabled)) return muted;
+          if (s.contains(WidgetState.selected)) return onPrimary;
+          return fg;
+        }),
         fontSize: 12.5,
         fontWeight: FontWeight.w500,
       ),
@@ -297,7 +302,12 @@ ThemeData _buildMaterialTheme(bool dark) {
         fontSize: 12.5,
         fontWeight: FontWeight.w600,
       ),
-      side: BorderSide(color: border, width: 1),
+      side: WidgetStateBorderSide.resolveWith(
+        (s) => BorderSide(
+          color: s.contains(WidgetState.selected) ? primary : border,
+          width: 1,
+        ),
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -730,7 +740,14 @@ class NewsCard extends StatelessWidget {
   final Json article;
   final VoidCallback onTap;
   final bool featured;
-  const NewsCard(this.article, this.onTap, {super.key, this.featured = false});
+  final bool fullBleed;
+  const NewsCard(
+    this.article,
+    this.onTap, {
+    super.key,
+    this.featured = false,
+    this.fullBleed = false,
+  });
 
   Widget _thumb(double height, {double radius = 10}) {
     final imgs = articleImages(article);
@@ -741,8 +758,8 @@ class NewsCard extends StatelessWidget {
       children: [
         image,
         Positioned(
-          right: 6,
-          bottom: 6,
+          right: 8,
+          bottom: 8,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
@@ -776,25 +793,26 @@ class NewsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final padX = fullBleed ? 18.0 : 0.0;
     if (featured) {
-      return EditorialCard(
-        padding: EdgeInsets.zero,
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                child: _thumb(204, radius: 12),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                child: _info(context),
-              ),
-            ],
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _thumb(220, radius: 0),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(padX, 14, padX, 18),
+                  child: _info(context),
+                ),
+              ],
+            ),
           ),
-        ),
+          const FDivider(),
+        ],
       );
     }
 
@@ -802,15 +820,14 @@ class NewsCard extends StatelessWidget {
       children: [
         InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
+            padding: EdgeInsets.symmetric(horizontal: padX, vertical: 14),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: _info(context)),
                 const SizedBox(width: 14),
-                SizedBox(width: 96, child: _thumb(96, radius: 10)),
+                SizedBox(width: 96, child: _thumb(96, radius: 8)),
               ],
             ),
           ),

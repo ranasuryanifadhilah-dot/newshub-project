@@ -258,9 +258,12 @@ class _HubState extends State<Hub> {
     final selected = tab < pages.length ? tab : 0;
     final dark = isDark(context);
     final memberName = str(api.user?['name']).trim();
+    final isReaderTab = !api.admin && (selected < 2 || (api.member && selected == 2));
+    final showGreeting = api.member && selected < 3 && memberName.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: showGreeting ? 44 : kToolbarHeight,
         titleSpacing: 18,
         title: Text.rich(
           TextSpan(
@@ -280,17 +283,46 @@ class _HubState extends State<Hub> {
           ),
         ),
         actions: [
-          if (api.member)
+          if (isReaderTab)
+            IconButton(
+              tooltip: 'Cari berita',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ArticleSearchPage(
+                    openArticle: openArticle,
+                    savedOnly: api.member && selected == 2,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.search_rounded, size: 22),
+            ),
+          IconButton(
+            tooltip: dark ? 'Mode Terang' : 'Mode Gelap',
+            onPressed: () => toggleThemeMode(),
+            icon: Icon(
+              dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 21,
+            ),
+          ),
+          if (!api.admin)
             IconButton(
               tooltip: 'Notifikasi',
-              onPressed: openNotifications,
+              onPressed: () async {
+                if (api.member) {
+                  await openNotifications();
+                } else {
+                  final ok = await login();
+                  if (ok && mounted && api.member) await openNotifications();
+                }
+              },
               icon: Badge(
-                isLabelVisible: unreadNotif > 0,
+                isLabelVisible: api.member && unreadNotif > 0,
                 backgroundColor: dangerColor(context),
                 textColor: Colors.white,
                 label: Text(unreadNotif > 99 ? '99+' : '$unreadNotif'),
                 child: Icon(
-                  unreadNotif > 0
+                  api.member && unreadNotif > 0
                       ? Icons.notifications_rounded
                       : Icons.notifications_outlined,
                   size: 22,
@@ -317,27 +349,21 @@ class _HubState extends State<Hub> {
               ),
               icon: const Icon(Icons.people_outline, size: 22),
             ),
-          IconButton(
-            tooltip: dark ? 'Mode Terang' : 'Mode Gelap',
-            onPressed: () => toggleThemeMode(),
-            icon: Icon(
-              dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-              size: 21,
-            ),
-          ),
           const SizedBox(width: 6),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: borderColor(context)),
-        ),
+        bottom: showGreeting
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: borderColor(context)),
+              ),
       ),
       body: Column(
         children: [
-          if (api.member && selected < 3 && memberName.isNotEmpty)
+          if (showGreeting)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
               decoration: BoxDecoration(
                 color: cardColor(context),
                 border: Border(bottom: BorderSide(color: borderColor(context))),
