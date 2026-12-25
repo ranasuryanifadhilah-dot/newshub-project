@@ -31,8 +31,12 @@ class Api {
     return '$root$clean';
   }
 
-  Future<String> uploadImage(List<int> bytes, String filename) async {
-    final uri = Uri.parse(base).replace(queryParameters: {'action': 'upload'});
+  Future<Json> _uploadFile(
+    String action,
+    List<int> bytes,
+    String filename,
+  ) async {
+    final uri = Uri.parse(base).replace(queryParameters: {'action': action});
     final req = http.MultipartRequest('POST', uri);
     if (token != null) req.headers['X-Auth-Token'] = token!;
     req.files.add(
@@ -53,7 +57,39 @@ class Api {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('HTTP ${res.statusCode}: ${decoded['message']}');
     }
-    return str(decoded['url']);
+    return decoded;
+  }
+
+  Future<String> uploadImage(List<int> bytes, String filename) async =>
+      str((await _uploadFile('upload', bytes, filename))['url']);
+
+  Future<void> uploadAvatar(List<int> bytes, String filename) async {
+    final decoded = await _uploadFile('upload_avatar', bytes, filename);
+    user = Map<String, dynamic>.from(decoded['data'] as Map);
+  }
+
+  Future<void> removeAvatar() async {
+    final r = await request('DELETE', 'avatar');
+    user = Map<String, dynamic>.from(r['data'] as Map);
+  }
+
+  Future<void> updateName(String name) async {
+    final r = await request('PUT', 'profile', body: {'name': name});
+    user = Map<String, dynamic>.from(r['data'] as Map);
+  }
+
+  Future<int> changePassword(String currentPassword, String newPassword) async {
+    final r = await request(
+      'PUT',
+      'change_password',
+      body: {'current_password': currentPassword, 'new_password': newPassword},
+    );
+    return number(r['revoked_sessions']);
+  }
+
+  Future<int> logoutOtherSessions() async {
+    final r = await request('POST', 'logout_others');
+    return number(r['revoked_sessions']);
   }
 
   Future<void> restoreSession() async {

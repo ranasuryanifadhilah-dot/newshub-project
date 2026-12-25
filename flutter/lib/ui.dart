@@ -847,24 +847,43 @@ class NewsCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              str(article['category']).toUpperCase(),
-              style: GoogleFonts.inter(
-                color: accentColor(context),
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.9,
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    str(article['category']).toUpperCase(),
+                    style: GoogleFonts.inter(
+                      color: accentColor(context),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.9,
+                    ),
+                  ),
+                  if (isBreakingArticle(article)) breakingBadge(),
+                ],
               ),
             ),
-            if (isBreakingArticle(article)) breakingBadge(),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Bagikan berita',
+              child: InkWell(
+                onTap: () => showShareSheet(context, article),
+                borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: Icon(Icons.share_outlined, size: 16, color: muted),
+                ),
+              ),
+            ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
           str(article['title']),
           maxLines: featured ? 3 : 2,

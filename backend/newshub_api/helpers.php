@@ -20,7 +20,7 @@ function currentUser(PDO $db,bool $optional=false): ?array {
     $token=$_SERVER['HTTP_X_AUTH_TOKEN']??'';
     if($token==='' && $optional) return null;
     if(!preg_match('/^[a-f0-9]{64}$/D',$token)) reply(401,['message'=>'Silakan login']);
-    $u=query($db,'SELECT u.id,u.name,u.email,u.role,u.is_active,u.muted_until FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires_at>NOW()',[hash('sha256',$token)])->fetch();
+    $u=query($db,'SELECT u.id,u.name,u.email,u.role,u.avatar_url,u.is_active,u.muted_until,u.created_at FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires_at>NOW()',[hash('sha256',$token)])->fetch();
     if(!$u) reply(401,['message'=>'Sesi tidak valid atau berakhir']);
     if(!(bool)$u['is_active']) reply(403,['message'=>'Akun Anda dinonaktifkan oleh redaksi']);
     $u['is_active']=(bool)$u['is_active'];
@@ -49,6 +49,38 @@ function articleSelect(): string {
       (SELECT COUNT(*) FROM reactions r WHERE r.article_id=a.id AND r.reaction_type='dislike') AS dislikes,
       (SELECT COUNT(*) FROM comments m WHERE m.article_id=a.id) AS comment_count
       FROM articles a JOIN categories c ON c.id=a.category_id JOIN users u ON u.id=a.author_id";
+}
+function isStrongPassword(string $pw): bool {
+    return strlen($pw)>=8 && strlen($pw)<=72
+        && (bool)preg_match('/[A-Z]/',$pw)
+        && (bool)preg_match('/[a-z]/',$pw)
+        && (bool)preg_match('/[0-9]/',$pw);
+}
+function saveImageUpload(string $prefix=''): string {
+    if(!isset($_FILES['image']) || $_FILES['image']['error']!==UPLOAD_ERR_OK) {
+        reply(422,['message'=>'File gambar tidak valid atau gagal diunggah']);
+    }
+    $file=$_FILES['image'];
+    if($file['size']>2*1024*1024) {
+        reply(422,['message'=>'Ukuran gambar maksimal 2 MB']);
+    }
+    $info=@getimagesize($file['tmp_name']);
+    $allowed=[IMAGETYPE_JPEG=>'jpg',IMAGETYPE_PNG=>'png',IMAGETYPE_WEBP=>'webp'];
+    if(!$info || !isset($allowed[$info[2]])) {
+        reply(422,['message'=>'Format gambar harus JPG, PNG, atau WEBP']);
+    }
+    $dir=__DIR__.'/uploads';
+    if(!is_dir($dir)) mkdir($dir,0755,true);
+    $name=$prefix.date('Ymd_His_').bin2hex(random_bytes(4)).'.'.$allowed[$info[2]];
+    if(!move_uploaded_file($file['tmp_name'],$dir.'/'.$name)) {
+        reply(500,['message'=>'Gagal menyimpan file gambar di server']);
+    }
+    return 'uploads/'.$name;
+}
+function deleteAvatarFile(?string $url): void {
+    if(!is_string($url) || !preg_match('/^uploads\/avatar_[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/D',$url)) return;
+    $path=__DIR__.'/'.$url;
+    if(is_file($path)) @unlink($path);
 }
 function isValidImageUrl(string $image): bool {
     if($image==='' || strlen($image)>500) return false;

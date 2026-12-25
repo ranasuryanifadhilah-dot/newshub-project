@@ -52,3 +52,6 @@ ALTER TABLE users
 ALTER TABLE comments
   ADD COLUMN status ENUM('visible','hidden') NOT NULL DEFAULT 'visible',
   ADD COLUMN hidden_reason ENUM('none','auto','admin') NOT NULL DEFAULT 'none';
+
+ALTER TABLE users
+  ADD COLUMN avatar_url VARCHAR(500) NULL;

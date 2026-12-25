@@ -1,4 +1,5 @@
 import 'package:forui/forui.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'member.dart';
@@ -406,6 +407,25 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  Future<void> _openAccountSettings() async {
+    final deleted = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AccountSettingsPage(
+          profileUpdated: widget.profileUpdated,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (deleted == true) {
+      widget.changed();
+      return;
+    }
+    setState(() {});
+    widget.profileUpdated?.call();
+    if (api.member) _loadStats();
+  }
+
   Future<void> logout() async {
     final ok = await confirm(
       context,
@@ -427,118 +447,9 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Future<void> deleteAccount() async {
-    final ctrl = TextEditingController();
-    final password = await showDialog<String>(
-      context: context,
-      builder: (d) {
-        bool hidePw = true;
-        return StatefulBuilder(
-          builder: (dCtx, setDialogState) => AlertDialog(
-            title: const Text('Hapus akun permanen?'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Seluruh komentar, reaksi, bookmark, dan notifikasi Anda akan dihapus permanen. Masukkan password untuk konfirmasi:',
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: ctrl,
-                  obscureText: hidePw,
-                  decoration: InputDecoration(
-                    labelText: 'Password saat ini',
-                    prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                    suffixIcon: IconButton(
-                      onPressed: () => setDialogState(() => hidePw = !hidePw),
-                      icon: Icon(
-                        hidePw
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(d),
-                child: const Text('Batal'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: editorialRed,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () => Navigator.pop(d, ctrl.text),
-                child: const Text('Hapus akun'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-    if (password == null || !mounted) return;
-    if (password.isEmpty) {
-      notice(context, 'Masukkan password untuk konfirmasi hapus akun');
-      return;
-    }
-    setState(() => busy = true);
-    final uid = api.user?['id'];
-    try {
-      await api.deleteAccount(password);
-      await ReadTracker.purgeUser(uid);
-      await AppPrefs.purgeUser(uid);
-      if (!mounted) return;
-      notice(context, 'Akun berhasil dihapus');
-      widget.changed();
-    } catch (e) {
-      if (mounted) notice(context, e);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> edit() async {
-    final ctrl = TextEditingController(text: str(api.user?['name']));
-    final value = await showDialog<String>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('Edit nama'),
-        content: TextField(controller: ctrl),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(d, ctrl.text),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    if (value == null || !mounted) return;
-    setState(() => busy = true);
-    try {
-      final r = await api.request('PUT', 'profile', body: {'name': value});
-      api.user = Map<String, dynamic>.from(r['data'] as Map);
-      widget.profileUpdated?.call();
-      if (mounted) notice(context, 'Profil diperbarui');
-    } catch (e) {
-      if (mounted) notice(context, e);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final nameStr = str(api.user?['name']);
-    final initial = nameStr.isNotEmpty ? nameStr[0].toUpperCase() : '?';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
@@ -547,12 +458,7 @@ class _ProfilePageState extends State<ProfilePage> {
           padding: const EdgeInsets.all(20),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: softColor(context),
-                foregroundColor: titleColor(context),
-                child: Text(initial, style: headingStyle(context, size: 22)),
-              ),
+              _UserAvatar(radius: 28, onTap: _openAccountSettings),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -676,6 +582,23 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 const FDivider(),
               ],
+              ListTile(
+                leading: Icon(
+                  Icons.manage_accounts_outlined,
+                  color: titleColor(context),
+                ),
+                title: Text(
+                  'Pengaturan Akun',
+                  style: bodyStyle(context, weight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'Nama, foto profil, password & keamanan',
+                  style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                ),
+                trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                onTap: _openAccountSettings,
+              ),
+              const FDivider(),
               ValueListenableBuilder<ThemeMode>(
                 valueListenable: themeModeNotifier,
                 builder: (context, mode, _) {
@@ -702,34 +625,763 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
         const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: busy ? null : edit,
-          icon: const Icon(Icons.edit_outlined, size: 18),
-          label: const Text('Edit nama'),
-        ),
-        const SizedBox(height: 10),
         FilledButton.icon(
           onPressed: busy ? null : logout,
           icon: const Icon(Icons.logout_rounded, size: 18),
           label: const Text('Keluar'),
         ),
-        if (api.member) ...[
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: busy ? null : deleteAccount,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: dangerColor(context),
-              side: BorderSide(
-                color: dangerColor(context).withValues(alpha: 0.4),
-              ),
-            ),
-            icon: const Icon(Icons.delete_outline, size: 18),
-            label: const Text('Hapus akun'),
-          ),
-        ],
       ],
     );
   }
+}
+
+class _UserAvatar extends StatelessWidget {
+  final double radius;
+  final bool showEditBadge;
+  final VoidCallback? onTap;
+  const _UserAvatar({
+    required this.radius,
+    this.showEditBadge = false,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final nameStr = str(api.user?['name']).trim();
+    final initial = nameStr.isNotEmpty ? nameStr[0].toUpperCase() : '?';
+    final url = api.resolveImage(str(api.user?['avatar_url']));
+    final size = radius * 2;
+    Widget fallback() => CircleAvatar(
+      radius: radius,
+      backgroundColor: softColor(context),
+      foregroundColor: titleColor(context),
+      child: Text(initial, style: headingStyle(context, size: radius * 0.78)),
+    );
+    final circle = url.isEmpty
+        ? fallback()
+        : ClipOval(
+            child: Image.network(
+              url,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => fallback(),
+            ),
+          );
+    final content = showEditBadge
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              circle,
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: primaryActionColor(context),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: cardColor(context), width: 2),
+                  ),
+                  child: Icon(
+                    Icons.camera_alt_outlined,
+                    size: 14,
+                    color: isDark(context) ? ink : Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : circle;
+    return onTap == null
+        ? content
+        : InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: content,
+          );
+  }
+}
+
+String _formatIndoDate(String raw, {bool withTime = false}) {
+  final dt = DateTime.tryParse(raw.trim().replaceFirst(' ', 'T'));
+  if (dt == null) return '-';
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  ];
+  final base = '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  if (!withTime) return base;
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  return '$base $hh:$mm';
+}
+
+class AccountSettingsPage extends StatefulWidget {
+  final VoidCallback? profileUpdated;
+  const AccountSettingsPage({super.key, this.profileUpdated});
+  @override
+  State<AccountSettingsPage> createState() => _AccountSettingsPageState();
+}
+
+class _AccountSettingsPageState extends State<AccountSettingsPage> {
+  final _picker = ImagePicker();
+  bool busy = false;
+
+  void _syncProfile() {
+    widget.profileUpdated?.call();
+    if (mounted) setState(() {});
+  }
+
+  Widget _sectionLabel(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+    child: Text(
+      text,
+      style: bodyStyle(
+        context,
+        size: 11,
+        weight: FontWeight.w700,
+        color: mutedColor(context),
+        letterSpacing: 1.1,
+      ),
+    ),
+  );
+
+  Future<void> _pickAvatar() async {
+    try {
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 2 * 1024 * 1024) {
+        if (mounted) notice(context, 'Ukuran foto maksimal 2 MB');
+        return;
+      }
+      setState(() => busy = true);
+      await api.uploadAvatar(bytes, picked.name);
+      _syncProfile();
+      if (mounted) notice(context, 'Foto profil diperbarui');
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _removeAvatar() async {
+    final ok = await confirm(
+      context,
+      'Hapus foto profil?',
+      'Avatar akan kembali menampilkan huruf inisial nama Anda.',
+      confirmLabel: 'Hapus',
+    );
+    if (!ok || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await api.removeAvatar();
+      _syncProfile();
+      if (mounted) notice(context, 'Foto profil dihapus');
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _editName() async {
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => _NameDialog(initial: str(api.user?['name'])),
+    );
+    if (value == null || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await api.updateName(value);
+      _syncProfile();
+      if (mounted) notice(context, 'Nama berhasil diperbarui');
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _changePassword() async {
+    final res = await showDialog<({String current, String next})>(
+      context: context,
+      builder: (_) => const _ChangePasswordDialog(),
+    );
+    if (res == null || !mounted) return;
+    setState(() => busy = true);
+    try {
+      final revoked = await api.changePassword(res.current, res.next);
+      if (!mounted) return;
+      notice(
+        context,
+        revoked > 0
+            ? 'Password diperbarui ($revoked sesi perangkat lain diakhiri)'
+            : 'Password berhasil diperbarui',
+      );
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _logoutOthers() async {
+    final ok = await confirm(
+      context,
+      'Keluar dari perangkat lain?',
+      'Semua sesi login selain perangkat ini akan segera diakhiri.',
+      confirmLabel: 'Akhiri sesi',
+    );
+    if (!ok || !mounted) return;
+    setState(() => busy = true);
+    try {
+      final revoked = await api.logoutOtherSessions();
+      if (!mounted) return;
+      notice(
+        context,
+        revoked > 0
+            ? '$revoked sesi perangkat lain berhasil diakhiri'
+            : 'Tidak ada sesi aktif di perangkat lain',
+      );
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _clearLocalData() async {
+    final ok = await confirm(
+      context,
+      'Bersihkan data lokal?',
+      'Riwayat pencarian dan daftar riwayat bacaan di perangkat ini akan dihapus.',
+      confirmLabel: 'Bersihkan',
+    );
+    if (!ok || !mounted) return;
+    await SearchHistoryPrefs.clear();
+    await ReadTracker.clearCurrentUser();
+    if (mounted) notice(context, 'Data lokal dibersihkan');
+  }
+
+  Future<void> _deleteAccount() async {
+    final password = await showDialog<String>(
+      context: context,
+      builder: (_) => const _PasswordConfirmDialog(
+        title: 'Hapus akun permanen?',
+        message:
+            'Seluruh komentar, reaksi, bookmark, dan notifikasi Anda akan dihapus permanen. Masukkan password untuk konfirmasi:',
+        confirmLabel: 'Hapus akun',
+        destructive: true,
+      ),
+    );
+    if (password == null || !mounted) return;
+    setState(() => busy = true);
+    final uid = api.user?['id'];
+    try {
+      await api.deleteAccount(password);
+      await ReadTracker.purgeUser(uid);
+      await AppPrefs.purgeUser(uid);
+      if (!mounted) return;
+      notice(context, 'Akun berhasil dihapus');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) notice(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = str(api.user?['name']);
+    final email = str(api.user?['email']);
+    final hasAvatar = str(api.user?['avatar_url']).trim().isNotEmpty;
+    final mutedRaw = str(api.user?['muted_until']).trim();
+    final mutedDt = mutedRaw.isEmpty
+        ? null
+        : DateTime.tryParse(mutedRaw.replaceFirst(' ', 'T'));
+    final isMutedNow = mutedDt != null && mutedDt.isAfter(DateTime.now());
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pengaturan Akun'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: borderColor(context)),
+        ),
+      ),
+      body: Stack(
+        children: [
+          ListView(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
+            children: [
+              EditorialCard(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+                child: Column(
+                  children: [
+                    _UserAvatar(
+                      radius: 40,
+                      showEditBadge: true,
+                      onTap: busy ? null : _pickAvatar,
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: busy ? null : _pickAvatar,
+                          icon: const Icon(Icons.photo_library_outlined, size: 17),
+                          label: const Text('Ganti foto'),
+                        ),
+                        if (hasAvatar)
+                          TextButton.icon(
+                            onPressed: busy ? null : _removeAvatar,
+                            style: TextButton.styleFrom(
+                              foregroundColor: dangerColor(context),
+                            ),
+                            icon: const Icon(Icons.delete_outline, size: 17),
+                            label: const Text('Hapus foto'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Format JPG, PNG, atau WEBP • maks. 2 MB',
+                      style: bodyStyle(context, size: 11.5, color: mutedColor(context)),
+                    ),
+                  ],
+                ),
+              ),
+              _sectionLabel('INFORMASI AKUN'),
+              EditorialCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Icon(Icons.badge_outlined, color: titleColor(context)),
+                      title: Text(
+                        'Ganti nama',
+                        style: bodyStyle(context, weight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: bodyStyle(context, size: 12.5, color: mutedColor(context)),
+                      ),
+                      trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                      onTap: busy ? null : _editName,
+                    ),
+                    const FDivider(),
+                    ListTile(
+                      leading: Icon(Icons.mail_outline_rounded, color: titleColor(context)),
+                      title: Text(
+                        'Email',
+                        style: bodyStyle(context, weight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: bodyStyle(context, size: 12.5, color: mutedColor(context)),
+                      ),
+                    ),
+                    if (isMutedNow) ...[
+                      const FDivider(),
+                      ListTile(
+                        leading: Icon(Icons.volume_off_outlined, color: dangerColor(context)),
+                        title: Text(
+                          'Status komentar',
+                          style: bodyStyle(
+                            context,
+                            weight: FontWeight.w600,
+                            color: dangerColor(context),
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Dibisukan hingga ${_formatIndoDate(mutedRaw, withTime: true)}',
+                          style: bodyStyle(context, size: 12.5, color: dangerColor(context)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              _sectionLabel('KEAMANAN'),
+              EditorialCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Icon(Icons.lock_reset_rounded, color: titleColor(context)),
+                      title: Text(
+                        'Ganti password',
+                        style: bodyStyle(context, weight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Perbarui sandi & amankan akun dari perangkat lain',
+                        style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                      ),
+                      trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                      onTap: busy ? null : _changePassword,
+                    ),
+                    const FDivider(),
+                    ListTile(
+                      leading: Icon(Icons.devices_rounded, color: titleColor(context)),
+                      title: Text(
+                        'Keluar dari perangkat lain',
+                        style: bodyStyle(context, weight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Akhiri semua sesi login kecuali perangkat ini',
+                        style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                      ),
+                      trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                      onTap: busy ? null : _logoutOthers,
+                    ),
+                  ],
+                ),
+              ),
+              if (api.member) ...[
+                _sectionLabel('DATA LOKAL'),
+                EditorialCard(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.cleaning_services_outlined,
+                      color: titleColor(context),
+                    ),
+                    title: Text(
+                      'Bersihkan data lokal',
+                      style: bodyStyle(context, weight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      'Hapus riwayat pencarian & bacaan di perangkat ini',
+                      style: bodyStyle(context, size: 12, color: mutedColor(context)),
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: mutedColor(context)),
+                    onTap: busy ? null : _clearLocalData,
+                  ),
+                ),
+                _sectionLabel('ZONA BERBAHAYA'),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: cardColor(context),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: dangerColor(context).withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Menghapus akun akan menghilangkan seluruh komentar, reaksi, bookmark, dan notifikasi secara permanen.',
+                        style: bodyStyle(
+                          context,
+                          size: 12.5,
+                          color: mutedColor(context),
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: busy ? null : _deleteAccount,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: dangerColor(context),
+                          side: BorderSide(
+                            color: dangerColor(context).withValues(alpha: 0.5),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('Hapus akun permanen'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (busy)
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NameDialog extends StatefulWidget {
+  final String initial;
+  const _NameDialog({required this.initial});
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+  final _form = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Ganti nama'),
+    content: Form(
+      key: _form,
+      child: TextFormField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Nama lengkap',
+          prefixIcon: Icon(Icons.person_outline, size: 20),
+        ),
+        validator: (s) {
+          final v = (s ?? '').trim();
+          if (v.length < 2) return 'Minimal 2 karakter';
+          if (v.length > 100) return 'Maksimal 100 karakter';
+          return null;
+        },
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (_form.currentState!.validate()) {
+            Navigator.pop(context, _ctrl.text.trim());
+          }
+        },
+        child: const Text('Simpan'),
+      ),
+    ],
+  );
+}
+
+class _ChangePasswordDialog extends StatefulWidget {
+  const _ChangePasswordDialog();
+  @override
+  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
+  final _curCtrl = TextEditingController();
+  final _newCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  bool _hideCur = true, _hideNew = true, _hideConfirm = true;
+
+  @override
+  void dispose() {
+    _curCtrl.dispose();
+    _newCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Ganti password'),
+    content: SingleChildScrollView(
+      child: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: _curCtrl,
+              obscureText: _hideCur,
+              decoration: InputDecoration(
+                labelText: 'Password saat ini',
+                prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _hideCur = !_hideCur),
+                  icon: Icon(
+                    _hideCur
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 20,
+                  ),
+                ),
+              ),
+              validator: (s) =>
+                  (s ?? '').isEmpty ? 'Password saat ini wajib diisi' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _newCtrl,
+              obscureText: _hideNew,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Password baru',
+                prefixIcon: const Icon(Icons.lock_reset_rounded, size: 20),
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _hideNew = !_hideNew),
+                  icon: Icon(
+                    _hideNew
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 20,
+                  ),
+                ),
+              ),
+              validator: (s) {
+                final pw = s ?? '';
+                if (pw.length < 8) return 'Minimal 8 karakter';
+                if (pw.length > 72) return 'Maksimal 72 karakter';
+                if (!RegExp(r'[A-Z]').hasMatch(pw)) return 'Wajib huruf besar';
+                if (!RegExp(r'[a-z]').hasMatch(pw)) return 'Wajib huruf kecil';
+                if (!RegExp(r'[0-9]').hasMatch(pw)) return 'Wajib angka';
+                if (pw == _curCtrl.text) {
+                  return 'Harus berbeda dari password saat ini';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 8),
+            _PasswordRules(password: _newCtrl.text),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _confirmCtrl,
+              obscureText: _hideConfirm,
+              decoration: InputDecoration(
+                labelText: 'Konfirmasi password baru',
+                prefixIcon: const Icon(Icons.verified_user_outlined, size: 20),
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _hideConfirm = !_hideConfirm),
+                  icon: Icon(
+                    _hideConfirm
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 20,
+                  ),
+                ),
+              ),
+              validator: (s) =>
+                  s != _newCtrl.text ? 'Konfirmasi password tidak cocok' : null,
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (_form.currentState!.validate()) {
+            Navigator.pop(context, (
+              current: _curCtrl.text,
+              next: _newCtrl.text,
+            ));
+          }
+        },
+        child: const Text('Simpan'),
+      ),
+    ],
+  );
+}
+
+class _PasswordConfirmDialog extends StatefulWidget {
+  final String title;
+  final String message;
+  final String confirmLabel;
+  final bool destructive;
+  const _PasswordConfirmDialog({
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    this.destructive = false,
+  });
+  @override
+  State<_PasswordConfirmDialog> createState() => _PasswordConfirmDialogState();
+}
+
+class _PasswordConfirmDialogState extends State<_PasswordConfirmDialog> {
+  final _ctrl = TextEditingController();
+  bool _hidePw = true;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.message),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _ctrl,
+          obscureText: _hidePw,
+          decoration: InputDecoration(
+            labelText: 'Password saat ini',
+            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            suffixIcon: IconButton(
+              onPressed: () => setState(() => _hidePw = !_hidePw),
+              icon: Icon(
+                _hidePw
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+                size: 20,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        style: widget.destructive
+            ? FilledButton.styleFrom(
+                backgroundColor: dangerColor(context),
+                foregroundColor: Colors.white,
+              )
+            : null,
+        onPressed: () {
+          if (_ctrl.text.isEmpty) {
+            notice(context, 'Masukkan password untuk konfirmasi');
+            return;
+          }
+          Navigator.pop(context, _ctrl.text);
+        },
+        child: Text(widget.confirmLabel),
+      ),
+    ],
+  );
 }
 
 class ReadingHistoryPage extends StatefulWidget {
